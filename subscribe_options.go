@@ -225,11 +225,15 @@ type subscribeParameters struct {
 	rendezvousTimeout       time.Duration
 	newGroupRequest         uint64
 	hasNewGroupRequest      bool
+	filter                  *SubscriptionFilter
 }
 
-// parseSubscribeParameters reads a SUBSCRIBE parameter list that already
-// passed wire.ValidateParameters.
-func parseSubscribeParameters(params []wire.Parameter) subscribeParameters {
+// parseSubscribeParameters validates and reads a SUBSCRIBE parameter list. An
+// error requires closing the session with PROTOCOL_VIOLATION.
+func parseSubscribeParameters(params []wire.Parameter) (subscribeParameters, error) {
+	if err := wire.ValidateParameters(wire.ScopeSubscribe, params); err != nil {
+		return subscribeParameters{}, err
+	}
 	p := subscribeParameters{
 		subscriberPriority:      wire.Uint8ParameterValue(params, wire.ParameterTypeSubscriberPriority, wire.DefaultSubscriberPriority),
 		groupOrder:              GroupOrder(wire.Uint8ParameterValue(params, wire.ParameterTypeGroupOrder, uint8(GroupOrderPublisher))),
@@ -244,7 +248,15 @@ func parseSubscribeParameters(params []wire.Parameter) subscribeParameters {
 			p.hasNewGroupRequest = true
 		}
 	}
-	return p
+	if data, ok := wire.BytesParameterValue(params, wire.ParameterTypeSubscriptionFilter); ok {
+		w, err := wire.ParseSubscriptionFilter(data)
+		if err != nil {
+			return subscribeParameters{}, err
+		}
+		f := filterFromWire(w)
+		p.filter = &f
+	}
+	return p, nil
 }
 
 // acceptConfig collects the AcceptOptions of one Accept call.

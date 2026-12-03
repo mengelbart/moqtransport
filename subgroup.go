@@ -23,6 +23,7 @@ type Subgroup struct {
 
 	firstObject  bool
 	lastObjectID uint64
+	minObjectID  uint64
 	open         *ObjectWriter
 	err          error
 
@@ -96,6 +97,9 @@ func (s *Subgroup) nextObject(objectID uint64) (uint64, error) {
 	}
 	if s.open != nil {
 		return 0, errObjectOpen
+	}
+	if objectID < s.minObjectID {
+		return 0, ErrOutsideFilter
 	}
 	delta := objectID
 	if !s.firstObject {
