@@ -26,7 +26,7 @@ func TestSubscriberResetCancelsSubscription(t *testing.T) {
 	require.NoError(t, err)
 
 	request, reader, _ := acceptSubscribeReader(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 	subgroup, err := request.OpenSubgroup(0, 0, 0)
 	require.NoError(t, err)
 	writeObject(t, subgroup, 0, "payload")
@@ -74,7 +74,7 @@ func TestIncomingCloseCancelsContext(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 	require.NoError(t, request.Close(PublishDoneStatusCodeTrackEnded, ""))
 	requireContextDone(t, request.Context())
 	assert.ErrorIs(t, context.Cause(request.Context()), errSubscriptionClosed)

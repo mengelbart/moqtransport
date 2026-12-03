@@ -3,6 +3,7 @@ package wire
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/mengelbart/moqtransport/varint"
@@ -158,6 +159,8 @@ var (
 	ErrParameterScope     = errors.New("parameter not allowed in message")
 	ErrDuplicateParameter = errors.New("duplicate parameter")
 	ErrParameterValue     = errors.New("invalid parameter value")
+
+	ErrParameterTypeOverflow = errors.New("parameter type exceeds 2^64-1")
 )
 
 // Parameter is a Message Parameter. Only the value field matching the encoding
@@ -277,6 +280,9 @@ func parseParameters_v18(r messageReader) ([]Parameter, error) {
 		delta, err := varint.Read(r)
 		if err != nil {
 			return nil, err
+		}
+		if delta > math.MaxUint64-prev {
+			return nil, ErrParameterTypeOverflow
 		}
 		p := Parameter{Type: prev + delta}
 		if err := p.parse_v18(r); err != nil {

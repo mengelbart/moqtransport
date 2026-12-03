@@ -584,6 +584,9 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 	}
 	msg, err := parser.Read()
 	if err != nil {
+		if isParameterParseError(err) {
+			s.closeWithError(parameterViolation(err))
+		}
 		stream.Stop(uint32(StreamResetErrorCodeInternal))
 		stream.Reset(uint32(StreamResetErrorCodeInternal))
 		return
@@ -605,7 +608,10 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 	case *wire.TrackStatus:
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.Subscribe:
-		// TODO: Handle incoming request
+		if err := wire.ValidateParameters(wire.ScopeSubscribe, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		if s.handler == nil {
 			return
 		}
@@ -780,6 +786,7 @@ func (s *Session) Subscribe(
 
 	request, err := newOutgoingSubscribeRequest(requestID, s, rs, namespace, []byte(name), options...)
 	if err != nil {
+		rs.cancel(StreamResetErrorCodeCancelled)
 		return nil, err
 	}
 
