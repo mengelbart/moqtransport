@@ -30,8 +30,7 @@ func (h *handler) HandleSubscribe(r *moqtransport.IncomingSubscribeRequest) {
 		r.Reject(moqtransport.RequestErrorCodeDoesNotExist, "unknown track")
 		return
 	}
-	// TODO: Set track alias
-	if err := r.Accept(0); err != nil {
+	if err := r.Accept(); err != nil {
 		log.Printf("failed to accept subscription: %v", err)
 		return
 	}

@@ -286,7 +286,7 @@ func TestAcceptSendsParameters(t *testing.T) {
 	require.NoError(t, err)
 
 	request, stream := acceptSubscribe(t, conn, handler)
-	require.NoError(t, request.Accept(17,
+	require.NoError(t, request.Accept(WithTrackAlias(17),
 		WithExpires(time.Minute),
 		WithLargestObject(Location{Group: 5, Object: 6}),
 		WithTrackProperties(Property{Type: 2, Value: 1}, Property{Type: 5, Bytes: []byte("x")}),
@@ -316,9 +316,9 @@ func TestAcceptTwiceFails(t *testing.T) {
 	require.NoError(t, err)
 
 	request, stream := acceptSubscribe(t, conn, handler)
-	require.NoError(t, request.Accept(17))
+	require.NoError(t, request.Accept(WithTrackAlias(17)))
 	written := len(stream.written())
-	assert.ErrorIs(t, request.Accept(18), errSubscriptionAccepted)
+	assert.ErrorIs(t, request.Accept(WithTrackAlias(18)), errSubscriptionAccepted)
 	assert.Len(t, stream.written(), written)
 
 	session.CloseWithError(0, "closing")
@@ -332,9 +332,9 @@ func TestAcceptOptionErrorSendsNothing(t *testing.T) {
 	require.NoError(t, err)
 
 	request, stream := acceptSubscribe(t, conn, handler)
-	assert.Error(t, request.Accept(17, WithExpires(-time.Second)))
+	assert.Error(t, request.Accept(WithTrackAlias(17), WithExpires(-time.Second)))
 	assert.Empty(t, stream.written())
-	require.NoError(t, request.Accept(17))
+	require.NoError(t, request.Accept(WithTrackAlias(17)))
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)

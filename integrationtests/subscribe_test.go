@@ -17,7 +17,7 @@ var (
 
 func TestSubscribeHandlerReceivesRequest(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		_, client := setup(t, tr, handler, nil)
 
 		_, err := client.Subscribe(testContext(t), testNamespace, testTrack)
@@ -34,7 +34,7 @@ func TestSubscribeParameters(t *testing.T) {
 		requests := make(chan *moqtransport.IncomingSubscribeRequest, 1)
 		handler := &testHandler{
 			onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-				assert.NoError(t, r.Accept(1,
+				assert.NoError(t, r.Accept(
 					moqtransport.WithExpires(time.Minute),
 					moqtransport.WithLargestObject(moqtransport.Location{Group: 4, Object: 2}),
 					moqtransport.WithTrackProperties(moqtransport.Property{Type: 2, Value: 7}),
@@ -65,7 +65,7 @@ func TestSubscribeParameters(t *testing.T) {
 
 func TestSubscribeReceiveObjects(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		_, client := setup(t, tr, handler, nil)
 
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)
@@ -105,7 +105,7 @@ func TestSubscribeReceiveObjects(t *testing.T) {
 
 func TestSubscribeReceiveDatagrams(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		_, client := setup(t, tr, handler, nil)
 
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)
@@ -140,11 +140,9 @@ func TestSubscribeReceiveDatagrams(t *testing.T) {
 func TestSubscribeMultipleTracks(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
 		requests := make(chan *moqtransport.IncomingSubscribeRequest, 2)
-		var nextAlias uint64
 		handler := &testHandler{
 			onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-				nextAlias++
-				assert.NoError(t, r.Accept(nextAlias))
+				assert.NoError(t, r.Accept())
 				requests <- r
 			},
 		}
@@ -202,7 +200,7 @@ func TestSubscribeRejectReturnsError(t *testing.T) {
 func TestSubgroupResetDoesNotCloseSession(t *testing.T) {
 	t.Skip("readDataStream closes the session on a stream reset")
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		server, client := setup(t, tr, handler, nil)
 
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)
@@ -230,7 +228,7 @@ func TestSubgroupResetDoesNotCloseSession(t *testing.T) {
 
 func TestPublishDoneEndsSubscription(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		server, client := setup(t, tr, handler, nil)
 
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)
@@ -270,7 +268,7 @@ func TestPublishDoneEndsSubscription(t *testing.T) {
 
 func TestSubscriberCloseCancelsPublisher(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		server, client := setup(t, tr, handler, nil)
 
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)

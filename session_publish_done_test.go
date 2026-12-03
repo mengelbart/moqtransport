@@ -44,7 +44,7 @@ func TestIncomingCloseSendsPublishDone(t *testing.T) {
 	require.NoError(t, err)
 
 	request, requestStream := acceptSubscribe(t, conn, handler)
-	require.NoError(t, request.Accept(17))
+	require.NoError(t, request.Accept(WithTrackAlias(17)))
 
 	finished, err := request.OpenSubgroup(0, 0, 0)
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestIncomingCloseWithoutStreams(t *testing.T) {
 	require.NoError(t, err)
 
 	request, requestStream := acceptSubscribe(t, conn, handler)
-	require.NoError(t, request.Accept(17))
+	require.NoError(t, request.Accept(WithTrackAlias(17)))
 	require.NoError(t, request.Close(PublishDoneStatusCodeSubscriptionEnded, ""))
 	requireStreamClosed(t, requestStream)
 	assert.Equal(t, uint64(0), readPublishDone(t, requestStream).StreamCount)
@@ -95,7 +95,7 @@ func TestIncomingCloseAfterDatagrams(t *testing.T) {
 	require.NoError(t, err)
 
 	request, requestStream := acceptSubscribe(t, conn, handler)
-	require.NoError(t, request.Accept(17))
+	require.NoError(t, request.Accept(WithTrackAlias(17)))
 	require.NoError(t, request.SendDatagram(0, 0, 0, false, []byte("payload")))
 	require.NoError(t, request.SendDatagramStatus(1, 0, 0, ObjectStatusEndOfTrack))
 	require.Len(t, conn.datagramsSent(), 2)
@@ -115,7 +115,7 @@ func TestIncomingCloseWithOpenSubgroup(t *testing.T) {
 	require.NoError(t, err)
 
 	request, requestStream := acceptSubscribe(t, conn, handler)
-	require.NoError(t, request.Accept(17))
+	require.NoError(t, request.Accept(WithTrackAlias(17)))
 	subgroup, err := request.OpenSubgroup(0, 0, 0)
 	require.NoError(t, err)
 

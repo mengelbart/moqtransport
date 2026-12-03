@@ -33,7 +33,7 @@ func TestGoAwayRejectsLaterRequests(t *testing.T) {
 				received <- goAway{uri, timeout}
 			},
 		}
-		serverHandler, _ := subscribeHandler(t, 1)
+		serverHandler, _ := subscribeHandler(t)
 		server, client := setup(t, tr, serverHandler, clientHandler)
 
 		require.NoError(t, server.GoAway("https://example.com/moq", 3*time.Second))
@@ -69,7 +69,7 @@ func TestClientGoAway(t *testing.T) {
 
 func TestRequestGoAway(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		server, client := setup(t, tr, handler, nil)
 
 		received := make(chan goAway, 1)
@@ -105,7 +105,7 @@ func TestSubscriberRequestGoAway(t *testing.T) {
 				r.OnGoAway(func(uri string, timeout time.Duration) {
 					received <- goAway{uri, timeout}
 				})
-				assert.NoError(t, r.Accept(1))
+				assert.NoError(t, r.Accept())
 			},
 		}
 		server, client := setup(t, tr, handler, nil)
