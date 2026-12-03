@@ -31,7 +31,10 @@ func (h *handler) HandleSubscribe(r *moqtransport.IncomingSubscribeRequest) {
 		return
 	}
 	// TODO: Set track alias
-	r.Accept(0)
+	if err := r.Accept(0); err != nil {
+		log.Printf("failed to accept subscription: %v", err)
+		return
+	}
 
 	log.Printf("sessionNr: %d accepted subscription for %v--%v", h.sessionID, strings.Join(ns, "/"), string(r.Name()))
 	h.endpoint.lock.Lock()

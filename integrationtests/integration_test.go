@@ -24,6 +24,7 @@ import (
 	quicgoquic "github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -162,11 +163,11 @@ func setup(t *testing.T, tr transport, serverHandler, clientHandler moqtransport
 	return server, client
 }
 
-func subscribeHandler(trackAlias uint64) (moqtransport.Handler, <-chan *moqtransport.IncomingSubscribeRequest) {
+func subscribeHandler(t *testing.T, trackAlias uint64) (moqtransport.Handler, <-chan *moqtransport.IncomingSubscribeRequest) {
 	requests := make(chan *moqtransport.IncomingSubscribeRequest, 1)
 	return &testHandler{
 		onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-			r.Accept(trackAlias)
+			assert.NoError(t, r.Accept(trackAlias))
 			requests <- r
 		},
 	}, requests

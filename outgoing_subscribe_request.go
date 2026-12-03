@@ -43,6 +43,14 @@ type OutgoingSubscribeRequest struct {
 	goAwayHandler func(uri string, timeout time.Duration)
 	goAwaySent    atomic.Bool
 
+	parameters []wire.Parameter
+
+	// okLock guards the values received in SUBSCRIBE_OK.
+	okLock          sync.Mutex
+	expires         time.Duration
+	largestObject   *Location
+	trackProperties []Property
+
 	// established, responded and goAwayReceived are only touched from
 	// readMessages.
 	established    bool
@@ -94,7 +102,7 @@ func newOutgoingSubscribeRequest(
 		RequestID:      requestID,
 		TrackNamespace: namespace,
 		TrackName:      trackName,
-		Parameters:     nil, // TODO: Add parameters if needed
+		Parameters:     r.parameters,
 	}
 	if err := r.stream.Write(msg); err != nil {
 		return nil, err
@@ -115,7 +123,9 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 	for {
 		msg, err := r.stream.Read()
 		if err != nil {
-			if !errors.Is(err, io.EOF) && !r.isClosed() {
+			if isParameterParseError(err) {
+				r.session.closeWithError(parameterViolation(err))
+			} else if !errors.Is(err, io.EOF) && !r.isClosed() {
 				r.session.closeOnError(err)
 			}
 			if !publishDone {
@@ -139,6 +149,11 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				})
 				return
 			}
+			if err := wire.ValidateParameters(wire.ScopeSubscribeOk, msg.Parameters); err != nil {
+				r.session.closeWithError(parameterViolation(err))
+				return
+			}
+			r.setSubscribeOk(msg)
 			if err := r.session.bindTrackAlias(msg.TrackAlias, r); err != nil {
 				r.session.closeWithError(&SessionError{
 					Code:   uint64(ErrorCodeDuplicateTrackAlias),
@@ -207,6 +222,42 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 			return
 		}
 	}
+}
+
+func (r *OutgoingSubscribeRequest) setSubscribeOk(msg *wire.SubscribeOk) {
+	r.okLock.Lock()
+	defer r.okLock.Unlock()
+	r.expires = millis(wire.VarintParameterValue(msg.Parameters, wire.ParameterTypeExpires, wire.DefaultExpires))
+	if l, ok := wire.LocationParameterValue(msg.Parameters, wire.ParameterTypeLargestObject); ok {
+		r.largestObject = &Location{Group: l.Group, Object: l.Object}
+	}
+	r.trackProperties = propertiesFromWire(msg.Properties)
+}
+
+// Expires returns the time after which the publisher intends to end the
+// subscription, as announced in SUBSCRIBE_OK. Zero means no expiry.
+func (r *OutgoingSubscribeRequest) Expires() time.Duration {
+	r.okLock.Lock()
+	defer r.okLock.Unlock()
+	return r.expires
+}
+
+// LargestObject returns the largest location the publisher had published when
+// it accepted the subscription, and false if it had published nothing.
+func (r *OutgoingSubscribeRequest) LargestObject() (Location, bool) {
+	r.okLock.Lock()
+	defer r.okLock.Unlock()
+	if r.largestObject == nil {
+		return Location{}, false
+	}
+	return *r.largestObject, true
+}
+
+// TrackProperties returns the track properties received in SUBSCRIBE_OK.
+func (r *OutgoingSubscribeRequest) TrackProperties() []Property {
+	r.okLock.Lock()
+	defer r.okLock.Unlock()
+	return r.trackProperties
 }
 
 // respond delivers the request outcome to Subscribe on the first call and

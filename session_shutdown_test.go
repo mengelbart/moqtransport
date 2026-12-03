@@ -36,6 +36,9 @@ type blockingReader struct {
 	closeOnce sync.Once
 	closed    chan struct{}
 	closeErr  error
+
+	// writes records what is written to a bidirectional stream read by r.
+	writes *capturingStream
 }
 
 func newBlockingReader(data []byte) *blockingReader {
@@ -308,7 +311,8 @@ func (c *testConnection) newStream(data []byte) (*MockStream, *blockingReader) {
 	r, id := c.newReader(data)
 	stream := NewMockStream(c.ctrl)
 	stream.EXPECT().Read(gomock.Any()).DoAndReturn(r.Read).AnyTimes()
-	stream.EXPECT().Write(gomock.Any()).DoAndReturn(func(p []byte) (int, error) { return len(p), nil }).AnyTimes()
+	r.writes = &capturingStream{id: id, closed: make(chan struct{})}
+	stream.EXPECT().Write(gomock.Any()).DoAndReturn(r.writes.write).AnyTimes()
 	stream.EXPECT().Close().Return(nil).AnyTimes()
 	stream.EXPECT().Stop(gomock.Any()).Do(func(uint32) { r.close(errTestStreamStopped) }).AnyTimes()
 	stream.EXPECT().Reset(gomock.Any()).Do(func(code uint32) {

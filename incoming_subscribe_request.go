@@ -20,6 +20,7 @@ var (
 	errSubgroupsOpen           = errors.New("subscription has open subgroups")
 	errSubscriptionCancelled   = errors.New("subscription was cancelled by the subscriber")
 	errInvalidObjectStatus     = errors.New("invalid object status")
+	errSubscriptionAccepted    = errors.New("subscription was already accepted")
 )
 
 type IncomingSubscribeRequest struct {
@@ -31,6 +32,7 @@ type IncomingSubscribeRequest struct {
 
 	namespace [][]byte
 	name      []byte
+	params    subscribeParameters
 
 	lock          sync.Mutex
 	trackAlias    uint64
@@ -55,6 +57,7 @@ func newIncomingSubscribeRequest(msg *wire.Subscribe, session *Session, stream *
 		cancel:     cancel,
 		namespace:  msg.TrackNamespace,
 		name:       msg.TrackName,
+		params:     parseSubscribeParameters(msg.Parameters),
 		trackAlias: 0,
 		subgroups:  map[*Subgroup]struct{}{},
 	}
@@ -69,7 +72,9 @@ func (r *IncomingSubscribeRequest) readMessages() {
 	for {
 		msg, err := r.stream.Read()
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
+			if isParameterParseError(err) {
+				r.session.closeWithError(parameterViolation(err))
+			} else if !errors.Is(err, io.EOF) {
 				r.cancelled(err)
 			}
 			return
@@ -106,18 +111,35 @@ func (r *IncomingSubscribeRequest) readMessages() {
 	}
 }
 
-func (r *IncomingSubscribeRequest) Accept(trackAlias uint64) {
-	r.logger.Debug("accepting subscribe request")
+// Accept answers the request with SUBSCRIBE_OK using trackAlias for the
+// objects of the subscription.
+func (r *IncomingSubscribeRequest) Accept(trackAlias uint64, options ...AcceptOption) error {
+	msg := &wire.SubscribeOk{
+		TrackAlias: trackAlias,
+	}
+	for _, opt := range options {
+		if err := opt(msg); err != nil {
+			return err
+		}
+	}
 	r.lock.Lock()
+	if r.closed {
+		r.lock.Unlock()
+		return errSubscriptionClosed
+	}
+	if r.accepted {
+		r.lock.Unlock()
+		return errSubscriptionAccepted
+	}
 	r.trackAlias = trackAlias
 	r.accepted = true
 	r.lock.Unlock()
-	err := r.stream.Write(&wire.SubscribeOk{
-		TrackAlias: trackAlias,
-	})
-	if err != nil {
+	r.logger.Debug("accepting subscribe request", "trackAlias", trackAlias)
+	if err := r.stream.Write(msg); err != nil {
 		r.cancelled(err)
+		return err
 	}
+	return nil
 }
 
 // OnGoAway registers f to be called when the subscriber sends GOAWAY on the
@@ -363,6 +385,48 @@ func (r *IncomingSubscribeRequest) Close(status PublishDoneStatusCode, reason st
 		return err
 	}
 	return nil
+}
+
+// SubscriberPriority returns the priority the subscriber requested, or
+// DefaultSubscriberPriority if it set none.
+func (r *IncomingSubscribeRequest) SubscriberPriority() uint8 {
+	return r.params.subscriberPriority
+}
+
+// GroupOrder returns the group order the subscriber requested, or
+// GroupOrderPublisher if it left the choice to the publisher.
+func (r *IncomingSubscribeRequest) GroupOrder() GroupOrder {
+	return r.params.groupOrder
+}
+
+// Forward reports the initial forward state. While it is false, the
+// subscriber does not want objects to be sent.
+func (r *IncomingSubscribeRequest) Forward() bool {
+	return r.params.forward
+}
+
+// SubgroupDeliveryTimeout returns the SUBGROUP_DELIVERY_TIMEOUT the
+// subscriber requested, zero if it set none.
+func (r *IncomingSubscribeRequest) SubgroupDeliveryTimeout() time.Duration {
+	return r.params.subgroupDeliveryTimeout
+}
+
+// ObjectDeliveryTimeout returns the OBJECT_DELIVERY_TIMEOUT the subscriber
+// requested, zero if it set none.
+func (r *IncomingSubscribeRequest) ObjectDeliveryTimeout() time.Duration {
+	return r.params.objectDeliveryTimeout
+}
+
+// RendezvousTimeout returns how long the subscriber is willing to wait for a
+// publisher of the track to appear. Zero asks for an immediate answer.
+func (r *IncomingSubscribeRequest) RendezvousTimeout() time.Duration {
+	return r.params.rendezvousTimeout
+}
+
+// NewGroupRequest returns the NEW_GROUP_REQUEST value and whether the
+// subscriber sent one.
+func (r *IncomingSubscribeRequest) NewGroupRequest() (uint64, bool) {
+	return r.params.newGroupRequest, r.params.hasNewGroupRequest
 }
 
 func (r *IncomingSubscribeRequest) Namespace() [][]byte {

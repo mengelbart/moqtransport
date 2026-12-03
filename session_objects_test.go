@@ -462,7 +462,7 @@ func TestSendDatagram(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 
 	require.NoError(t, request.SendDatagram(3, 0, 42, false, []byte("first")))
 	require.NoError(t, request.SendDatagram(3, 4, 7, true, []byte("last")))
@@ -504,7 +504,7 @@ func TestSendDatagramStatus(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 
 	assert.ErrorIs(t, request.SendDatagramStatus(3, 5, 42, ObjectStatus(0x2)), errInvalidObjectStatus)
 	assert.Empty(t, conn.datagramsSent())
@@ -546,7 +546,7 @@ func TestSendDatagramAfterClose(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 	require.NoError(t, request.Close(PublishDoneStatusCodeTrackEnded, ""))
 
 	assert.ErrorIs(t, request.SendDatagram(0, 0, 0, false, []byte("payload")), errSubscriptionClosed)
@@ -582,7 +582,7 @@ func TestSendDatagramConnectionError(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 
 	assert.ErrorIs(t, request.SendDatagram(0, 0, 0, false, []byte("payload")), conn.sendDatagramErr)
 	assert.Empty(t, conn.datagramsSent())
@@ -786,7 +786,7 @@ func TestSubgroupCloseFinishesStream(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 
 	subgroup, err := request.OpenSubgroup(0, 0, 0)
 	require.NoError(t, err)
@@ -808,7 +808,7 @@ func TestSubgroupResetResetsStream(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 
 	subgroup, err := request.OpenSubgroup(0, 0, 0)
 	require.NoError(t, err)
@@ -829,7 +829,7 @@ func TestIncomingSubscribeRequestCloseFinishesStream(t *testing.T) {
 	require.NoError(t, err)
 
 	request, requestStream := acceptSubscribe(t, conn, handler)
-	request.Accept(17)
+	require.NoError(t, request.Accept(17))
 
 	select {
 	case <-requestStream.closed:

@@ -3,7 +3,10 @@ package wire
 import (
 	"bytes"
 	"io"
+	"math"
 	"testing"
+
+	"github.com/mengelbart/moqtransport/varint"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,6 +115,13 @@ func TestParseParametersEmpty(t *testing.T) {
 func TestParseParametersUnknownType(t *testing.T) {
 	_, err := parseParameterBytes([]byte{0x01, 0x3f, 0x00})
 	assert.ErrorIs(t, err, ErrUnknownParameter)
+}
+
+func TestParseParametersTypeOverflow(t *testing.T) {
+	buf := []byte{0x02, 0x02, 0x00}
+	buf = varint.Append(buf, math.MaxUint64-1)
+	_, err := parseParameterBytes(buf)
+	assert.ErrorIs(t, err, ErrParameterTypeOverflow)
 }
 
 func TestParseParametersTruncated(t *testing.T) {
