@@ -163,11 +163,11 @@ func setup(t *testing.T, tr transport, serverHandler, clientHandler moqtransport
 	return server, client
 }
 
-func subscribeHandler(t *testing.T, trackAlias uint64) (moqtransport.Handler, <-chan *moqtransport.IncomingSubscribeRequest) {
+func subscribeHandler(t *testing.T) (moqtransport.Handler, <-chan *moqtransport.IncomingSubscribeRequest) {
 	requests := make(chan *moqtransport.IncomingSubscribeRequest, 1)
 	return &testHandler{
 		onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-			assert.NoError(t, r.Accept(trackAlias))
+			assert.NoError(t, r.Accept())
 			requests <- r
 		},
 	}, requests

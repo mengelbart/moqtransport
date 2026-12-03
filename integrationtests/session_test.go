@@ -25,7 +25,7 @@ func TestCloseSessionTearsDownPeer(t *testing.T) {
 
 func TestUnreadPayloadIsSkipped(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
-		handler, requests := subscribeHandler(t, 1)
+		handler, requests := subscribeHandler(t)
 		_, client := setup(t, tr, handler, nil)
 
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)

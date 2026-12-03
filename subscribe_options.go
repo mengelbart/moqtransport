@@ -247,19 +247,36 @@ func parseSubscribeParameters(params []wire.Parameter) subscribeParameters {
 	return p
 }
 
+// acceptConfig collects the AcceptOptions of one Accept call.
+type acceptConfig struct {
+	msg           wire.SubscribeOk
+	explicitAlias bool
+}
+
 // An AcceptOption configures the SUBSCRIBE_OK sent by
 // IncomingSubscribeRequest.Accept.
-type AcceptOption func(*wire.SubscribeOk) error
+type AcceptOption func(*acceptConfig) error
+
+// WithTrackAlias makes Accept use alias instead of the one the session
+// allocates for the track. Accept fails if alias already refers to a
+// different track in the session.
+func WithTrackAlias(alias uint64) AcceptOption {
+	return func(c *acceptConfig) error {
+		c.msg.TrackAlias = alias
+		c.explicitAlias = true
+		return nil
+	}
+}
 
 // WithExpires tells the subscriber that the publisher intends to end the
 // subscription after d, at millisecond granularity. Zero means no expiry.
 func WithExpires(d time.Duration) AcceptOption {
-	return func(m *wire.SubscribeOk) error {
+	return func(c *acceptConfig) error {
 		ms, err := toMillis(d)
 		if err != nil {
 			return err
 		}
-		m.Parameters = setParameter(m.Parameters, wire.Parameter{
+		c.msg.Parameters = setParameter(c.msg.Parameters, wire.Parameter{
 			Type:   wire.ParameterTypeExpires,
 			Varint: ms,
 		})
@@ -271,8 +288,8 @@ func WithExpires(d time.Duration) AcceptOption {
 // the track so far. A publisher that has published objects in the track must
 // set it.
 func WithLargestObject(l Location) AcceptOption {
-	return func(m *wire.SubscribeOk) error {
-		m.Parameters = setParameter(m.Parameters, wire.Parameter{
+	return func(c *acceptConfig) error {
+		c.msg.Parameters = setParameter(c.msg.Parameters, wire.Parameter{
 			Type:     wire.ParameterTypeLargestObject,
 			Location: wire.Location{Group: l.Group, Object: l.Object},
 		})
@@ -282,12 +299,12 @@ func WithLargestObject(l Location) AcceptOption {
 
 // WithTrackProperties sets the track properties sent in SUBSCRIBE_OK.
 func WithTrackProperties(props ...Property) AcceptOption {
-	return func(m *wire.SubscribeOk) error {
+	return func(c *acceptConfig) error {
 		pairs, err := propertiesToWire(props)
 		if err != nil {
 			return err
 		}
-		m.Properties = pairs
+		c.msg.Properties = pairs
 		return nil
 	}
 }

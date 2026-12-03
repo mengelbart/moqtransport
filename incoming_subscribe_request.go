@@ -111,35 +111,55 @@ func (r *IncomingSubscribeRequest) readMessages() {
 	}
 }
 
-// Accept answers the request with SUBSCRIBE_OK using trackAlias for the
-// objects of the subscription.
-func (r *IncomingSubscribeRequest) Accept(trackAlias uint64, options ...AcceptOption) error {
-	msg := &wire.SubscribeOk{
-		TrackAlias: trackAlias,
-	}
+// Accept answers the request with SUBSCRIBE_OK. The track alias is the one the
+// session allocated for the track unless WithTrackAlias sets one.
+func (r *IncomingSubscribeRequest) Accept(options ...AcceptOption) error {
+	var c acceptConfig
 	for _, opt := range options {
-		if err := opt(msg); err != nil {
+		if err := opt(&c); err != nil {
 			return err
 		}
 	}
-	r.lock.Lock()
-	if r.closed {
-		r.lock.Unlock()
-		return errSubscriptionClosed
+	if err := r.markAccepted(&c); err != nil {
+		return err
 	}
-	if r.accepted {
-		r.lock.Unlock()
-		return errSubscriptionAccepted
-	}
-	r.trackAlias = trackAlias
-	r.accepted = true
-	r.lock.Unlock()
-	r.logger.Debug("accepting subscribe request", "trackAlias", trackAlias)
-	if err := r.stream.Write(msg); err != nil {
+	r.logger.Debug("accepting subscribe request", "trackAlias", c.msg.TrackAlias)
+	if err := r.stream.Write(&c.msg); err != nil {
 		r.cancelled(err)
 		return err
 	}
 	return nil
+}
+
+// markAccepted assigns the track alias of c and records the request as
+// accepted.
+func (r *IncomingSubscribeRequest) markAccepted(c *acceptConfig) error {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+	if r.closed {
+		return errSubscriptionClosed
+	}
+	if r.accepted {
+		return errSubscriptionAccepted
+	}
+	if c.explicitAlias {
+		if err := r.session.publishedAliases.reserve(r.namespace, r.name, c.msg.TrackAlias); err != nil {
+			return err
+		}
+	} else {
+		c.msg.TrackAlias = r.session.publishedAliases.alias(r.namespace, r.name)
+	}
+	r.trackAlias = c.msg.TrackAlias
+	r.accepted = true
+	return nil
+}
+
+// TrackAlias returns the track alias sent in SUBSCRIBE_OK, valid once Accept
+// succeeded.
+func (r *IncomingSubscribeRequest) TrackAlias() uint64 {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+	return r.trackAlias
 }
 
 // OnGoAway registers f to be called when the subscriber sends GOAWAY on the

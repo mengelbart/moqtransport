@@ -160,6 +160,8 @@ type Session struct {
 	tracks        map[uint64]*trackEntry
 	pendingTracks int
 
+	publishedAliases *trackAliasAllocator
+
 	maxPendingObjects   int
 	maxPendingTracks    int
 	subscribeBufferSize int
@@ -191,6 +193,7 @@ func NewSession(conn quic.Connection, path string, options ...Option) (*Session,
 		version:             version,
 		path:                path,
 		tracks:              make(map[uint64]*trackEntry),
+		publishedAliases:    newTrackAliasAllocator(),
 		maxPendingObjects:   defaultMaxPendingObjects,
 		maxPendingTracks:    defaultMaxPendingTracks,
 		subscribeBufferSize: defaultSubscribeBufferSize,
