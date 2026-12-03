@@ -611,14 +611,15 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 	case *wire.TrackStatus:
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.Subscribe:
-		if err := wire.ValidateParameters(wire.ScopeSubscribe, m.Parameters); err != nil {
+		params, err := parseSubscribeParameters(m.Parameters)
+		if err != nil {
 			s.closeWithError(parameterViolation(err))
 			return
 		}
 		if s.handler == nil {
 			return
 		}
-		request := newIncomingSubscribeRequest(m, s, &requestStream{parser, wire.NewAppender(stream, uint64(s.version)), stream, stream})
+		request := newIncomingSubscribeRequest(m, params, s, &requestStream{parser, wire.NewAppender(stream, uint64(s.version)), stream, stream})
 		s.handler.HandleSubscribe(request)
 		request.readMessages()
 	case *wire.Publish:

@@ -36,6 +36,7 @@ type IncomingSubscribeRequest struct {
 
 	lock          sync.Mutex
 	trackAlias    uint64
+	delivery      deliveryRange
 	accepted      bool
 	closed        bool
 	goAwaySent    bool
@@ -47,7 +48,7 @@ type IncomingSubscribeRequest struct {
 	goAwayReceived bool
 }
 
-func newIncomingSubscribeRequest(msg *wire.Subscribe, session *Session, stream *requestStream) *IncomingSubscribeRequest {
+func newIncomingSubscribeRequest(msg *wire.Subscribe, params subscribeParameters, session *Session, stream *requestStream) *IncomingSubscribeRequest {
 	ctx, cancel := context.WithCancelCause(session.ctx)
 	isr := &IncomingSubscribeRequest{
 		logger:     defaultLogger,
@@ -57,7 +58,7 @@ func newIncomingSubscribeRequest(msg *wire.Subscribe, session *Session, stream *
 		cancel:     cancel,
 		namespace:  msg.TrackNamespace,
 		name:       msg.TrackName,
-		params:     parseSubscribeParameters(msg.Parameters),
+		params:     params,
 		trackAlias: 0,
 		subgroups:  map[*Subgroup]struct{}{},
 	}
@@ -121,6 +122,9 @@ func (r *IncomingSubscribeRequest) Accept(options ...AcceptOption) error {
 		}
 	}
 	if err := r.markAccepted(&c); err != nil {
+		if errors.Is(err, ErrInvalidRange) {
+			r.Reject(RequestErrorCodeInvalidRange, "end group already published")
+		}
 		return err
 	}
 	r.logger.Debug("accepting subscribe request", "trackAlias", c.msg.TrackAlias)
@@ -142,6 +146,14 @@ func (r *IncomingSubscribeRequest) markAccepted(c *acceptConfig) error {
 	if r.accepted {
 		return errSubscriptionAccepted
 	}
+	var largest *Location
+	if l, ok := wire.LocationParameterValue(c.msg.Parameters, wire.ParameterTypeLargestObject); ok {
+		largest = &Location{Group: l.Group, Object: l.Object}
+	}
+	f := r.params.filter
+	if f != nil && f.Type == FilterTypeAbsoluteRange && largest != nil && f.EndGroup < largest.Group {
+		return ErrInvalidRange
+	}
 	if c.explicitAlias {
 		if err := r.session.publishedAliases.reserve(r.namespace, r.name, c.msg.TrackAlias); err != nil {
 			return err
@@ -150,6 +162,7 @@ func (r *IncomingSubscribeRequest) markAccepted(c *acceptConfig) error {
 		c.msg.TrackAlias = r.session.publishedAliases.alias(r.namespace, r.name)
 	}
 	r.trackAlias = c.msg.TrackAlias
+	r.delivery = resolveFilter(f, largest)
 	r.accepted = true
 	return nil
 }
@@ -321,6 +334,10 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 		r.lock.Unlock()
 		return errSubscriptionClosed
 	}
+	if !r.delivery.contains(Location{Group: msg.GroupID, Object: msg.ObjectID}) {
+		r.lock.Unlock()
+		return ErrOutsideFilter
+	}
 	msg.TrackAlias = r.trackAlias
 	r.lock.Unlock()
 
@@ -337,7 +354,12 @@ func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, prio
 		r.lock.Unlock()
 		return nil, errSubscriptionClosed
 	}
+	if !r.delivery.containsGroup(groupID) {
+		r.lock.Unlock()
+		return nil, ErrOutsideFilter
+	}
 	trackAlias := r.trackAlias
+	minObjectID := r.delivery.minObjectID(groupID)
 	r.lock.Unlock()
 
 	stream, err := r.session.conn.OpenUniStream()
@@ -361,6 +383,7 @@ func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, prio
 	}
 	r.subgroups[subgroup] = struct{}{}
 	r.lock.Unlock()
+	subgroup.minObjectID = minObjectID
 	return subgroup, nil
 }
 
@@ -441,6 +464,16 @@ func (r *IncomingSubscribeRequest) ObjectDeliveryTimeout() time.Duration {
 // publisher of the track to appear. Zero asks for an immediate answer.
 func (r *IncomingSubscribeRequest) RendezvousTimeout() time.Duration {
 	return r.params.rendezvousTimeout
+}
+
+// Filter returns the subscription filter the subscriber requested and false if
+// the subscription is unfiltered. Objects outside the filter are refused with
+// ErrOutsideFilter once the request is accepted.
+func (r *IncomingSubscribeRequest) Filter() (SubscriptionFilter, bool) {
+	if r.params.filter == nil {
+		return SubscriptionFilter{}, false
+	}
+	return *r.params.filter, true
 }
 
 // NewGroupRequest returns the NEW_GROUP_REQUEST value and whether the
