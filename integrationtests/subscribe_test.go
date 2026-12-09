@@ -105,6 +105,7 @@ func TestSubscribeReceiveObjects(t *testing.T) {
 
 func TestSubscribeReceiveDatagrams(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
+		skipWithoutDatagrams(t, tr)
 		handler, requests := subscribeHandler(t)
 		_, client := setup(t, tr, handler, nil)
 

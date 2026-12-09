@@ -83,7 +83,10 @@ func TestRequestGoAway(t *testing.T) {
 		assert.Equal(t, goAway{"https://example.com/moq", 500 * time.Millisecond}, waitForGoAway(t, received))
 
 		// The subscription keeps working until the publisher ends it.
-		require.NoError(t, r.SendDatagram(1, 0, 128, false, []byte("payload")))
+		sg, err := r.OpenSubgroup(1, 0, 128)
+		require.NoError(t, err)
+		writeObject(t, sg, 0, []byte("payload"))
+		require.NoError(t, sg.Close())
 		o, err := sub.ReadObject(testContext(t))
 		require.NoError(t, err)
 		assert.Equal(t, []byte("payload"), readPayload(t, o))
