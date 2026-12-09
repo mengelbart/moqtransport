@@ -65,7 +65,7 @@ func TestAcceptAllocatesTrackAliases(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, b.TrackAlias(), okB.TrackAlias)
 
-	require.NoError(t, a.Close(PublishDoneStatusCodeSubscriptionEnded, ""))
+	require.NoError(t, a.Close(PublishDoneStatusCodeTrackEnded, ""))
 	again, _ := acceptSubscribeMessage(t, conn, handler, subscribeTo(4, "a"))
 	require.NoError(t, again.Accept())
 	assert.Equal(t, a.TrackAlias(), again.TrackAlias())

@@ -345,3 +345,29 @@ func TestIncomingRedirectFromClient(t *testing.T) {
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
 }
+
+func TestSubscribeRequestErrorUnknownCodeTreatedAsInternal(t *testing.T) {
+	for _, code := range []uint64{0x19, 0x30, 0x32, 0x999} {
+		conn := newTestConnection(t)
+		session, err := NewSession(conn, "")
+		require.NoError(t, err)
+
+		result, requestStream := subscribe(t, context.Background(), session, conn)
+		requestStream.feed(encodeControlMessage(t, &wire.RequestError{
+			ErrorCode:   code,
+			ErrorReason: "unknown",
+		}))
+
+		request, err := awaitSubscribe(t, result)
+		assert.Nil(t, request)
+		require.ErrorIs(t, err, &RequestError{Code: RequestErrorCodeInternal})
+		var re *RequestError
+		require.ErrorAs(t, err, &re)
+		assert.Equal(t, RequestErrorCodeInternal, re.Code)
+		assert.Equal(t, "unknown", re.Reason)
+		assert.Nil(t, sessionCloseError(session))
+
+		session.CloseWithError(0, "closing")
+		goleak.VerifyNone(t)
+	}
+}

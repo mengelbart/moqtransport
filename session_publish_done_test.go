@@ -80,7 +80,7 @@ func TestIncomingCloseWithoutStreams(t *testing.T) {
 
 	request, requestStream := acceptSubscribe(t, conn, handler)
 	require.NoError(t, request.Accept(WithTrackAlias(17)))
-	require.NoError(t, request.Close(PublishDoneStatusCodeSubscriptionEnded, ""))
+	require.NoError(t, request.Close(PublishDoneStatusCodeTrackEnded, ""))
 	requireStreamClosed(t, requestStream)
 	assert.Equal(t, uint64(0), readPublishDone(t, requestStream).StreamCount)
 
@@ -347,4 +347,25 @@ func TestCloseRequestStopsOpenStreams(t *testing.T) {
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
+}
+
+func TestPublishDoneUnknownStatusCodeTreatedAsInternal(t *testing.T) {
+	for _, code := range []uint64{0x03, 0x999} {
+		conn := newTestConnection(t)
+		session, err := NewSession(conn, "")
+		require.NoError(t, err)
+
+		request, requestStream := subscribeBoundWithStream(t, session, conn, 17)
+		requestStream.feed(publishDone(t, PublishDoneStatusCode(code), 0))
+
+		_, err = request.ReadObject(context.Background())
+		require.ErrorIs(t, err, &PublishDone{StatusCode: PublishDoneStatusCodeInternal})
+		var pd *PublishDone
+		require.ErrorAs(t, err, &pd)
+		assert.Equal(t, PublishDoneStatusCodeInternal, pd.StatusCode)
+		assert.Nil(t, sessionCloseError(session))
+
+		session.CloseWithError(0, "closing")
+		goleak.VerifyNone(t)
+	}
 }
