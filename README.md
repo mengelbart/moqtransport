@@ -42,6 +42,7 @@ Basic usage involves:
 - `quic/`: Transport connection and stream interfaces
 - `quic/quicgo/`: QUIC implementation based on quic-go
 - `quic/webtransportgo/`: WebTransport implementation based on webtransport-go
+- `quic/xnetquic/`: QUIC implementation based on golang.org/x/net/quic (no datagram support, see package docs for limitations)
 - `internal/`: Internal implementation details
 - `examples/`: Example applications demonstrating usage
 - `integrationtests/`: Integration tests
