@@ -191,7 +191,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 			}
 			publishDone = true
 			r.setPublishDone(&PublishDone{
-				StatusCode:  PublishDoneStatusCode(msg.StatusCode),
+				StatusCode:  PublishDoneStatusCode(msg.StatusCode).normalize(),
 				Reason:      msg.ErrorReason,
 				StreamCount: msg.StreamCount,
 			})

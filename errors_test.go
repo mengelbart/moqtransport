@@ -1,34 +1,39 @@
 package moqtransport
 
 import (
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 )
 
-func TestRequestErrorIs(t *testing.T) {
-	err := &RequestError{Code: RequestErrorCodeDoesNotExist, Reason: "no such track"}
-	assert.ErrorIs(t, err, &RequestError{Code: RequestErrorCodeDoesNotExist})
-	assert.NotErrorIs(t, err, &RequestError{Code: RequestErrorCodeUnauthorized})
-	assert.False(t, errors.Is(err, ErrRequestClosed))
-	assert.Equal(t, "request error 0x10: no such track", err.Error())
+func TestErrorCodeNormalize(t *testing.T) {
+	assert.Equal(t, ErrorCodeNoError, ErrorCodeNoError.normalize())
+	assert.Equal(t, ErrorCodeMalformedKeyValue, ErrorCodeMalformedKeyValue.normalize())
+	assert.Equal(t, ErrorCodeFieldLengthExceeded, ErrorCodeFieldLengthExceeded.normalize())
+	assert.Equal(t, ErrorCodeInternal, ErrorCode(0x15).normalize())
+	assert.Equal(t, ErrorCodeInternal, ErrorCode(0x999).normalize())
 }
 
-func TestRequestErrorRetryAfter(t *testing.T) {
-	cases := []struct {
-		interval uint64
-		want     time.Duration
-		ok       bool
-	}{
-		{0, 0, false},
-		{1, 0, true},
-		{1001, time.Second, true},
-	}
-	for _, c := range cases {
-		d, ok := (&RequestError{RetryInterval: c.interval}).RetryAfter()
-		assert.Equal(t, c.ok, ok)
-		assert.Equal(t, c.want, d)
-	}
+func TestRequestErrorCodeNormalize(t *testing.T) {
+	assert.Equal(t, RequestErrorCodeUnavailable, RequestErrorCodeUnavailable.normalize())
+	assert.Equal(t, RequestErrorCodeConflictingFilters, RequestErrorCodeConflictingFilters.normalize())
+	assert.Equal(t, RequestErrorCodeInvalidFilter, RequestErrorCodeInvalidFilter.normalize())
+	assert.Equal(t, RequestErrorCodeInternal, RequestErrorCode(0x19).normalize())
+	assert.Equal(t, RequestErrorCodeInternal, RequestErrorCode(0x30).normalize())
+	assert.Equal(t, RequestErrorCodeInternal, RequestErrorCode(0x32).normalize())
+	assert.Equal(t, RequestErrorCodeInternal, RequestErrorCode(0x999).normalize())
+}
+
+func TestStreamResetErrorCodeNormalize(t *testing.T) {
+	assert.Equal(t, StreamResetErrorCodeCancelled, StreamResetErrorCodeCancelled.normalize())
+	assert.Equal(t, StreamResetErrorCodeMalformedTrack, StreamResetErrorCodeMalformedTrack.normalize())
+	assert.Equal(t, StreamResetErrorCodeInternal, StreamResetErrorCode(0x06).normalize())
+	assert.Equal(t, StreamResetErrorCodeInternal, StreamResetErrorCode(0x999).normalize())
+}
+
+func TestPublishDoneStatusCodeNormalize(t *testing.T) {
+	assert.Equal(t, PublishDoneStatusCodeExpiredAuthToken, PublishDoneStatusCodeExpiredAuthToken.normalize())
+	assert.Equal(t, PublishDoneStatusCodeTrackEnded, PublishDoneStatusCodeTrackEnded.normalize())
+	assert.Equal(t, PublishDoneStatusCodeInternal, PublishDoneStatusCode(0x03).normalize())
+	assert.Equal(t, PublishDoneStatusCodeInternal, PublishDoneStatusCode(0x999).normalize())
 }

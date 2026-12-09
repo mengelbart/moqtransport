@@ -287,7 +287,7 @@ func (s *Session) closeWithError(closeErr error) bool {
 // non-nil SessionError is a PROTOCOL_VIOLATION the caller must close with.
 func (s *Session) requestErrorFromWire(msg *wire.RequestError, namespaceScoped bool) (*RequestError, *SessionError) {
 	err := &RequestError{
-		Code:          RequestErrorCode(msg.ErrorCode),
+		Code:          RequestErrorCode(msg.ErrorCode).normalize(),
 		Reason:        msg.ErrorReason,
 		RetryInterval: msg.RetryInterval,
 	}
