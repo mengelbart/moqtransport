@@ -4,13 +4,13 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *RequestUpdate) append_v18(buf []byte) []byte {
+func (m *RequestUpdate) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.RequestID))
-	buf = appendParameters_v18(buf, m.Parameters)
+	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
 
-func (m *RequestUpdate) parse_v18(r messageReader) error {
+func (m *RequestUpdate) parse_v23(r messageReader) error {
 	var err error
 
 	m.RequestID, err = varint.Read(r)
@@ -18,7 +18,7 @@ func (m *RequestUpdate) parse_v18(r messageReader) error {
 		return err
 	}
 
-	m.Parameters, err = parseParameters_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}

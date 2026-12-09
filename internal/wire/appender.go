@@ -85,8 +85,8 @@ func (a *Appender) writeControlMessage(buf []byte, msg ControlMessage) error {
 
 func (a *Appender) serializeMessage(buf []byte, msg ControlMessage) ([]byte, error) {
 	switch a.version {
-	case 18:
-		buf = msg.append_v18(buf)
+	case 23:
+		buf = msg.append_v23(buf)
 	default:
 		return nil, fmt.Errorf("unsupported version: %d", a.version)
 	}

@@ -44,10 +44,10 @@ func compareKeyValuePairs(a, b KeyValuePair) int {
 	return 0
 }
 
-// appendKeyValuePairs_v18 writes pairs without any outer framing, encoding each
+// appendKeyValuePairs_v23 writes pairs without any outer framing, encoding each
 // type as a delta from the previous one. The pairs are sorted by type first,
 // because a delta encoding cannot express a decreasing sequence.
-func appendKeyValuePairs_v18(buf []byte, pairs []KeyValuePair) []byte {
+func appendKeyValuePairs_v23(buf []byte, pairs []KeyValuePair) []byte {
 	if !slices.IsSortedFunc(pairs, compareKeyValuePairs) {
 		pairs = slices.Clone(pairs)
 		slices.SortStableFunc(pairs, compareKeyValuePairs)
@@ -55,13 +55,13 @@ func appendKeyValuePairs_v18(buf []byte, pairs []KeyValuePair) []byte {
 	prev := uint64(0)
 	for i := range pairs {
 		buf = varint.Append(buf, pairs[i].Type-prev)
-		buf = pairs[i].append_v18(buf)
+		buf = pairs[i].append_v23(buf)
 		prev = pairs[i].Type
 	}
 	return buf
 }
 
-func parseKeyValuePair_v18(r messageReader, prev uint64) (KeyValuePair, error) {
+func parseKeyValuePair_v23(r messageReader, prev uint64) (KeyValuePair, error) {
 	delta, err := varint.Read(r)
 	if err != nil {
 		return KeyValuePair{}, err
@@ -70,14 +70,14 @@ func parseKeyValuePair_v18(r messageReader, prev uint64) (KeyValuePair, error) {
 		return KeyValuePair{}, errKeyValuePairTypeOverflow
 	}
 	p := KeyValuePair{Type: prev + delta}
-	if err := p.parse_v18(r); err != nil {
+	if err := p.parse_v23(r); err != nil {
 		return KeyValuePair{}, err
 	}
 	return p, p.validate()
 }
 
-// parseKeyValuePairsCount_v18 reads a count prefixed list of pairs.
-func parseKeyValuePairsCount_v18(r messageReader) ([]KeyValuePair, error) {
+// parseKeyValuePairsCount_v23 reads a count prefixed list of pairs.
+func parseKeyValuePairsCount_v23(r messageReader) ([]KeyValuePair, error) {
 	count, err := varint.Read(r)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ func parseKeyValuePairsCount_v18(r messageReader) ([]KeyValuePair, error) {
 	pairs := make([]KeyValuePair, 0)
 	prev := uint64(0)
 	for range count {
-		p, err := parseKeyValuePair_v18(r, prev)
+		p, err := parseKeyValuePair_v23(r, prev)
 		if err != nil {
 			return nil, err
 		}
@@ -95,24 +95,24 @@ func parseKeyValuePairsCount_v18(r messageReader) ([]KeyValuePair, error) {
 	return pairs, nil
 }
 
-// parseKeyValuePairsTLV_v18 reads a byte length prefixed block of pairs.
-func parseKeyValuePairsTLV_v18(r messageReader) ([]KeyValuePair, error) {
+// parseKeyValuePairsTLV_v23 reads a byte length prefixed block of pairs.
+func parseKeyValuePairsTLV_v23(r messageReader) ([]KeyValuePair, error) {
 	br, err := tlvReader(r)
 	if err != nil {
 		return nil, err
 	}
-	return parseKeyValuePairsRemaining_v18(br)
+	return parseKeyValuePairsRemaining_v23(br)
 }
 
-// parseKeyValuePairsRemaining_v18 reads pairs until the reader is exhausted.
-func parseKeyValuePairsRemaining_v18(r messageReader) ([]KeyValuePair, error) {
+// parseKeyValuePairsRemaining_v23 reads pairs until the reader is exhausted.
+func parseKeyValuePairsRemaining_v23(r messageReader) ([]KeyValuePair, error) {
 	if r.remaining() < 0 {
 		return nil, errNoMessageLength
 	}
 	pairs := make([]KeyValuePair, 0)
 	prev := uint64(0)
 	for r.remaining() > 0 {
-		p, err := parseKeyValuePair_v18(r, prev)
+		p, err := parseKeyValuePair_v23(r, prev)
 		if err != nil {
 			return nil, err
 		}

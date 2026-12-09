@@ -34,7 +34,7 @@ func (s *testSendStream) StreamID() uint64 {
 func newTestSubgroup(t *testing.T) (*Subgroup, *testSendStream) {
 	t.Helper()
 	stream := &testSendStream{}
-	subgroup, err := newSubgroup(stream, 18, 4, 7, 9, 200, nil)
+	subgroup, err := newSubgroup(stream, 23, 4, 7, 9, 200, nil)
 	require.NoError(t, err)
 	return subgroup, stream
 }
@@ -53,7 +53,7 @@ func writeObject(t *testing.T, s *Subgroup, objectID uint64, payload string) {
 // readObjects parses the subgroup header and the objects that follow it.
 func readObjects(t *testing.T, stream *testSendStream, count int) (*wire.SubgroupHeader, []*wire.SubgroupObject) {
 	t.Helper()
-	parser, err := wire.NewParser(stream, 18, wire.StreamTypeData)
+	parser, err := wire.NewParser(stream, 23, wire.StreamTypeData)
 	require.NoError(t, err)
 
 	msg, err := parser.Read()

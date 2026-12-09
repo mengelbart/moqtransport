@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *PublishDone) append_v18(buf []byte) []byte {
+func (m *PublishDone) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.StatusCode))
 	buf = varint.Append(buf, uint64(m.StreamCount))
 	buf = varint.Append(buf, uint64(len(m.ErrorReason)))
@@ -12,7 +12,7 @@ func (m *PublishDone) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *PublishDone) parse_v18(r messageReader) error {
+func (m *PublishDone) parse_v23(r messageReader) error {
 	var err error
 
 	m.StatusCode, err = varint.Read(r)

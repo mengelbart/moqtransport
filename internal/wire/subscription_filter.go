@@ -34,7 +34,7 @@ type SubscriptionFilter struct {
 func (f *SubscriptionFilter) Append(buf []byte) []byte {
 	buf = varint.Append(buf, f.FilterType)
 	if f.FilterType == FilterTypeAbsoluteStart || f.FilterType == FilterTypeAbsoluteRange {
-		buf = f.Start.append_v18(buf)
+		buf = f.Start.append_v23(buf)
 	}
 	if f.FilterType == FilterTypeAbsoluteRange {
 		buf = varint.Append(buf, f.EndGroupDelta)
@@ -54,11 +54,11 @@ func ParseSubscriptionFilter(data []byte) (SubscriptionFilter, error) {
 	switch f.FilterType {
 	case FilterTypeNextGroupStart, FilterTypeLargestObject:
 	case FilterTypeAbsoluteStart:
-		if err := f.Start.parse_v18(r); err != nil {
+		if err := f.Start.parse_v23(r); err != nil {
 			return f, err
 		}
 	case FilterTypeAbsoluteRange:
-		if err := f.Start.parse_v18(r); err != nil {
+		if err := f.Start.parse_v23(r); err != nil {
 			return f, err
 		}
 		if f.EndGroupDelta, err = varint.Read(r); err != nil {

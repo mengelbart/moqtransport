@@ -4,18 +4,18 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *SubscribeNamespace) append_v18(buf []byte) []byte {
+func (m *SubscribeTracks) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.RequestID))
 	buf = varint.Append(buf, uint64(len(m.TrackNamespacePrefix)))
 	for _, v := range m.TrackNamespacePrefix {
 		buf = varint.Append(buf, uint64(len(v)))
 		buf = append(buf, v...)
 	}
-	buf = appendParameters_v18(buf, m.Parameters)
+	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
 
-func (m *SubscribeNamespace) parse_v18(r messageReader) error {
+func (m *SubscribeTracks) parse_v23(r messageReader) error {
 	var err error
 
 	m.RequestID, err = varint.Read(r)
@@ -45,7 +45,7 @@ func (m *SubscribeNamespace) parse_v18(r messageReader) error {
 		m.TrackNamespacePrefix = append(m.TrackNamespacePrefix, value)
 	}
 
-	m.Parameters, err = parseParameters_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}

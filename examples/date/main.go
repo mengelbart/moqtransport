@@ -133,7 +133,7 @@ func generateTLSConfigWithCertAndKey(certFile, keyFile string) (*tls.Config, err
 	}
 	return &tls.Config{
 		Certificates: []tls.Certificate{cert},
-		NextProtos:   []string{quic.MOQT18.String(), "h3"},
+		NextProtos:   []string{quic.MOQT23.String(), "h3"},
 	}, nil
 }
 
@@ -157,14 +157,14 @@ func generateTLSConfig() (*tls.Config, error) {
 	}
 	return &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
-		NextProtos:   []string{quic.MOQT18.String(), "h3"},
+		NextProtos:   []string{quic.MOQT23.String(), "h3"},
 	}, nil
 }
 
 func dialQUIC(ctx context.Context, addr string) (quic.Connection, error) {
 	conn, err := quicgoquic.DialAddr(ctx, addr, &tls.Config{
 		InsecureSkipVerify: true,
-		NextProtos:         []string{quic.MOQT18.String()},
+		NextProtos:         []string{quic.MOQT23.String()},
 	}, &quicgoquic.Config{
 		EnableDatagrams: true,
 	})
@@ -179,7 +179,7 @@ func dialWebTransport(ctx context.Context, addr string) (quic.Connection, error)
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: true,
 		},
-		ApplicationProtocols: []string{quic.MOQT18.String()},
+		ApplicationProtocols: []string{quic.MOQT23.String()},
 	}
 	_, session, err := dialer.Dial(ctx, fmt.Sprintf("https://%s/moq", addr), nil)
 	if err != nil {

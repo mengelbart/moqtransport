@@ -21,7 +21,7 @@ func toSnakeCase(str string) string {
 }
 
 func main() {
-	version := flag.Int("version", 18, "version suffix for generated files and methods")
+	version := flag.Int("version", 23, "version suffix for generated files and methods")
 	directory := flag.String("dir", ".", "directory to read the messages from and save the generated files to")
 	flag.Parse()
 

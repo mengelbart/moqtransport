@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *FetchObject) append_v18(buf []byte) []byte {
+func (m *FetchObject) append_v23(buf []byte) []byte {
 	if m.HasGroupIDDelta() {
 		buf = varint.Append(buf, uint64(m.GroupIDDelta))
 	}
@@ -18,7 +18,7 @@ func (m *FetchObject) append_v18(buf []byte) []byte {
 		buf = append(buf, m.PublisherPriority)
 	}
 	if m.HasProperties() {
-		PropertiesBuf := appendKeyValuePairs_v18(nil, m.Properties)
+		PropertiesBuf := appendKeyValuePairs_v23(nil, m.Properties)
 		buf = varint.Append(buf, uint64(len(PropertiesBuf)))
 		buf = append(buf, PropertiesBuf...)
 	}
@@ -26,7 +26,7 @@ func (m *FetchObject) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *FetchObject) parse_v18(r messageReader) error {
+func (m *FetchObject) parse_v23(r messageReader) error {
 	var err error
 
 	if m.HasGroupIDDelta() {
@@ -58,7 +58,7 @@ func (m *FetchObject) parse_v18(r messageReader) error {
 	}
 
 	if m.HasProperties() {
-		m.Properties, err = parseKeyValuePairsTLV_v18(r)
+		m.Properties, err = parseKeyValuePairsTLV_v23(r)
 		if err != nil {
 			return err
 		}

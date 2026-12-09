@@ -4,10 +4,10 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *SubgroupObject) append_v18(buf []byte) []byte {
+func (m *SubgroupObject) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.ObjectIDDelta))
 	if m.HasProperties() {
-		PropertiesBuf := appendKeyValuePairs_v18(nil, m.Properties)
+		PropertiesBuf := appendKeyValuePairs_v23(nil, m.Properties)
 		buf = varint.Append(buf, uint64(len(PropertiesBuf)))
 		buf = append(buf, PropertiesBuf...)
 	}
@@ -18,7 +18,7 @@ func (m *SubgroupObject) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *SubgroupObject) parse_v18(r messageReader) error {
+func (m *SubgroupObject) parse_v23(r messageReader) error {
 	var err error
 
 	m.ObjectIDDelta, err = varint.Read(r)
@@ -27,7 +27,7 @@ func (m *SubgroupObject) parse_v18(r messageReader) error {
 	}
 
 	if m.HasProperties() {
-		m.Properties, err = parseKeyValuePairsTLV_v18(r)
+		m.Properties, err = parseKeyValuePairsTLV_v23(r)
 		if err != nil {
 			return err
 		}

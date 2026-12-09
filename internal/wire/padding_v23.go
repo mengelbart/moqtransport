@@ -2,10 +2,10 @@
 
 package wire
 
-func (m *Padding) append_v18(buf []byte) []byte {
+func (m *Padding) append_v23(buf []byte) []byte {
 	return buf
 }
 
-func (m *Padding) parse_v18(r messageReader) error {
+func (m *Padding) parse_v23(r messageReader) error {
 	return nil
 }

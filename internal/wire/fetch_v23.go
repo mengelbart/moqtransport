@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *Fetch) append_v18(buf []byte) []byte {
+func (m *Fetch) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.RequestID))
 	buf = varint.Append(buf, uint64(m.FetchType))
 	if m.isStandalone() {
@@ -19,10 +19,10 @@ func (m *Fetch) append_v18(buf []byte) []byte {
 		buf = append(buf, m.TrackName...)
 	}
 	if m.isStandalone() {
-		buf = m.StartLocation.append_v18(buf)
+		buf = m.StartLocation.append_v23(buf)
 	}
 	if m.isStandalone() {
-		buf = m.EndLocation.append_v18(buf)
+		buf = m.EndLocation.append_v23(buf)
 	}
 	if m.isJoining() {
 		buf = varint.Append(buf, uint64(m.JoiningRequestID))
@@ -30,11 +30,11 @@ func (m *Fetch) append_v18(buf []byte) []byte {
 	if m.isJoining() {
 		buf = varint.Append(buf, uint64(m.JoiningStart))
 	}
-	buf = appendParameters_v18(buf, m.Parameters)
+	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
 
-func (m *Fetch) parse_v18(r messageReader) error {
+func (m *Fetch) parse_v23(r messageReader) error {
 	var err error
 
 	m.RequestID, err = varint.Read(r)
@@ -85,13 +85,13 @@ func (m *Fetch) parse_v18(r messageReader) error {
 	}
 
 	if m.isStandalone() {
-		if err = m.StartLocation.parse_v18(r); err != nil {
+		if err = m.StartLocation.parse_v23(r); err != nil {
 			return err
 		}
 	}
 
 	if m.isStandalone() {
-		if err = m.EndLocation.parse_v18(r); err != nil {
+		if err = m.EndLocation.parse_v23(r); err != nil {
 			return err
 		}
 	}
@@ -110,7 +110,7 @@ func (m *Fetch) parse_v18(r messageReader) error {
 		}
 	}
 
-	m.Parameters, err = parseParameters_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}

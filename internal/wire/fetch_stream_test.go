@@ -12,7 +12,7 @@ import (
 
 func TestFetchStreamBytes(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	require.NoError(t, appender.Write(&FetchHeader{RequestID: 42}))
 
@@ -102,7 +102,7 @@ func fetchObjects() []*FetchObject {
 
 func TestFetchStreamRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	header := &FetchHeader{RequestID: 42}
 	require.NoError(t, appender.Write(header))
@@ -112,7 +112,7 @@ func TestFetchStreamRoundTrip(t *testing.T) {
 		require.NoError(t, appender.Write(o))
 	}
 
-	parser := mustParser(t, &buf, 18, StreamTypeData)
+	parser := mustParser(t, &buf, 23, StreamTypeData)
 
 	msg, err := parser.Read()
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestParseInvalidSerializationFlags(t *testing.T) {
 			buf = varint.Append(buf, tc.flags)
 			buf = append(buf, tc.fields...)
 
-			parser := mustParser(t, bytes.NewReader(buf), 18, StreamTypeData)
+			parser := mustParser(t, bytes.NewReader(buf), 23, StreamTypeData)
 
 			_, err := parser.Read()
 			require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestParseTruncatedFetchObject(t *testing.T) {
 		0x02, 'a', 'b', // payload
 	}
 	for i := 3; i < len(full); i++ {
-		parser := mustParser(t, bytes.NewReader(full[:i]), 18, StreamTypeData)
+		parser := mustParser(t, bytes.NewReader(full[:i]), 23, StreamTypeData)
 
 		_, err := parser.Read()
 		require.NoError(t, err, "truncated after %v bytes", i)
@@ -187,7 +187,7 @@ func TestParseFetchObjectLargePropertiesLength(t *testing.T) {
 	buf = append(buf, 0x20)   // flags: properties present
 	buf = varint.Append(buf, 1<<40)
 
-	parser := mustParser(t, bytes.NewReader(buf), 18, StreamTypeData)
+	parser := mustParser(t, bytes.NewReader(buf), 23, StreamTypeData)
 
 	_, err := parser.Read()
 	require.NoError(t, err)

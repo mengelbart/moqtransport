@@ -38,7 +38,7 @@ type testObject struct {
 func encodeDataStream(t *testing.T, trackAlias, groupID, subgroupID uint64, objects ...testObject) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	appender := wire.NewAppender(&buf, 18)
+	appender := wire.NewAppender(&buf, 23)
 	require.NoError(t, appender.Write(wire.NewSubgroupHeader(trackAlias, groupID, subgroupID, 0)))
 	for _, o := range objects {
 		require.NoError(t, appender.Write(&wire.SubgroupObject{
@@ -52,7 +52,7 @@ func encodeDataStream(t *testing.T, trackAlias, groupID, subgroupID uint64, obje
 func encodeSubgroupStream(t *testing.T, header *wire.SubgroupHeader, objects ...*wire.SubgroupObject) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	appender := wire.NewAppender(&buf, 18)
+	appender := wire.NewAppender(&buf, 23)
 	require.NoError(t, appender.Write(header))
 	for _, o := range objects {
 		o.SetHasProperties(header.Properties())

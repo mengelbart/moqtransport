@@ -4,13 +4,13 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *Location) append_v18(buf []byte) []byte {
+func (m *Location) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.Group))
 	buf = varint.Append(buf, uint64(m.Object))
 	return buf
 }
 
-func (m *Location) parse_v18(r messageReader) error {
+func (m *Location) parse_v23(r messageReader) error {
 	var err error
 
 	m.Group, err = varint.Read(r)

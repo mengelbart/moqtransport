@@ -12,7 +12,7 @@ import (
 
 func TestSubgroupStreamBytes(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	require.NoError(t, appender.Write(NewSubgroupHeader(4, 7, 9, 200)))
 	require.NoError(t, appender.Write(&SubgroupObject{ObjectIDDelta: 0, Payload: []byte("ab")}))
@@ -31,7 +31,7 @@ func TestSubgroupStreamBytes(t *testing.T) {
 
 func TestSubgroupStreamRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	header := NewSubgroupHeader(4, 7, 9, 200)
 	require.NoError(t, appender.Write(header))
@@ -45,7 +45,7 @@ func TestSubgroupStreamRoundTrip(t *testing.T) {
 		require.NoError(t, appender.Write(o))
 	}
 
-	parser := mustParser(t, &buf, 18, StreamTypeData)
+	parser := mustParser(t, &buf, 23, StreamTypeData)
 
 	msg, err := parser.Read()
 	require.NoError(t, err)
@@ -63,22 +63,22 @@ func TestSubgroupStreamDefaultPriority(t *testing.T) {
 
 	header := NewSubgroupHeader(4, 7, 9, 200)
 	header.SetDefaultPriority(true)
-	require.NoError(t, NewAppender(&buf, 18).Write(header))
+	require.NoError(t, NewAppender(&buf, 23).Write(header))
 
 	assert.Equal(t, []byte{0x34, 0x04, 0x07, 0x09}, buf.Bytes())
 
-	msg, err := mustParser(t, &buf, 18, StreamTypeData).Read()
+	msg, err := mustParser(t, &buf, 23, StreamTypeData).Read()
 	require.NoError(t, err)
 	assert.Equal(t, &SubgroupHeader{typ: 0x34, TrackAlias: 4, GroupID: 7, SubgroupID: 9}, msg)
 }
 
 func TestFetchHeaderRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, NewAppender(&buf, 18).Write(&FetchHeader{RequestID: 42}))
+	require.NoError(t, NewAppender(&buf, 23).Write(&FetchHeader{RequestID: 42}))
 
 	assert.Equal(t, []byte{0x05, 0x2a}, buf.Bytes())
 
-	msg, err := mustParser(t, &buf, 18, StreamTypeData).Read()
+	msg, err := mustParser(t, &buf, 23, StreamTypeData).Read()
 	require.NoError(t, err)
 	assert.Equal(t, &FetchHeader{RequestID: 42}, msg)
 }
@@ -96,7 +96,7 @@ func TestParseInvalidDataStreamType(t *testing.T) {
 			buf := varint.Append(nil, typ)
 			buf = append(buf, 0x04, 0x07, 0x09, 0x00)
 
-			_, err := mustParser(t, bytes.NewReader(buf), 18, StreamTypeData).Read()
+			_, err := mustParser(t, bytes.NewReader(buf), 23, StreamTypeData).Read()
 			assert.Error(t, err)
 		})
 	}
@@ -105,7 +105,7 @@ func TestParseInvalidDataStreamType(t *testing.T) {
 func TestParseTruncatedSubgroupHeader(t *testing.T) {
 	full := []byte{0x14, 0x04, 0x07, 0x09, 200}
 	for i := 1; i < len(full); i++ {
-		_, err := mustParser(t, bytes.NewReader(full[:i]), 18, StreamTypeData).Read()
+		_, err := mustParser(t, bytes.NewReader(full[:i]), 23, StreamTypeData).Read()
 		assert.Error(t, err, "truncated after %v bytes", i)
 	}
 }
@@ -131,7 +131,7 @@ func propertyObjects() []*SubgroupObject {
 
 func TestSubgroupStreamPropertiesBytes(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	header := NewSubgroupHeader(4, 7, 9, 200)
 	header.SetProperties(true)
@@ -162,7 +162,7 @@ func TestSubgroupStreamPropertiesBytes(t *testing.T) {
 
 func TestSubgroupStreamPropertiesRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	header := NewSubgroupHeader(4, 7, 9, 200)
 	header.SetProperties(true)
@@ -171,7 +171,7 @@ func TestSubgroupStreamPropertiesRoundTrip(t *testing.T) {
 		require.NoError(t, appender.Write(o))
 	}
 
-	parser := mustParser(t, &buf, 18, StreamTypeData)
+	parser := mustParser(t, &buf, 23, StreamTypeData)
 
 	msg, err := parser.Read()
 	require.NoError(t, err)
@@ -197,7 +197,7 @@ func TestParseTruncatedObjectProperties(t *testing.T) {
 		0x02, 'a', 'b', // payload
 	}
 	for i := 6; i < len(full); i++ {
-		parser := mustParser(t, bytes.NewReader(full[:i]), 18, StreamTypeData)
+		parser := mustParser(t, bytes.NewReader(full[:i]), 23, StreamTypeData)
 
 		_, err := parser.Read()
 		require.NoError(t, err, "truncated after %v bytes", i)
@@ -210,13 +210,13 @@ func TestParseTruncatedObjectProperties(t *testing.T) {
 
 func TestSubgroupStreamPartiallyReadPayload(t *testing.T) {
 	var buf bytes.Buffer
-	appender := NewAppender(&buf, 18)
+	appender := NewAppender(&buf, 23)
 
 	require.NoError(t, appender.Write(NewSubgroupHeader(4, 7, 9, 200)))
 	require.NoError(t, appender.Write(&SubgroupObject{ObjectIDDelta: 0, Payload: []byte("hello")}))
 	require.NoError(t, appender.Write(&SubgroupObject{ObjectIDDelta: 0, Payload: []byte("world")}))
 
-	parser := mustParser(t, &buf, 18, StreamTypeData)
+	parser := mustParser(t, &buf, 23, StreamTypeData)
 
 	_, err := parser.Read()
 	require.NoError(t, err)
@@ -240,7 +240,7 @@ func TestParseSubgroupObjectBogusPayloadLength(t *testing.T) {
 	buf = varint.Append(buf, 1<<40)
 	buf = append(buf, "abcdef"...)
 
-	parser := mustParser(t, bytes.NewReader(buf), 18, StreamTypeData)
+	parser := mustParser(t, bytes.NewReader(buf), 23, StreamTypeData)
 
 	_, err := parser.Read()
 	require.NoError(t, err)
