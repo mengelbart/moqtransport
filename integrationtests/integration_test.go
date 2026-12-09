@@ -21,11 +21,13 @@ import (
 	"github.com/mengelbart/moqtransport/quic"
 	"github.com/mengelbart/moqtransport/quic/quicgo"
 	"github.com/mengelbart/moqtransport/quic/webtransportgo"
+	"github.com/mengelbart/moqtransport/quic/xnetquic"
 	quicgoquic "github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	xquic "golang.org/x/net/quic"
 )
 
 const (
@@ -43,6 +45,8 @@ func transports() []transport {
 	return []transport{
 		{name: "quic", connect: connectQUIC, datagrams: true},
 		{name: "webtransport", connect: connectWebTransport, datagrams: true},
+		{name: "xnetquic-server", connect: connectXNetQUICServer},
+		{name: "xnetquic-client", connect: connectXNetQUICClient},
 	}
 }
 
@@ -89,6 +93,43 @@ func connectQUIC(t *testing.T) (server, client quic.Connection) {
 	serverConn, err := listener.Accept(testContext(t))
 	require.NoError(t, err)
 	return quicgo.NewServer(serverConn), quicgo.NewClient(clientConn)
+}
+
+func xnetQUICEndpoint(t *testing.T, config *xquic.Config) *xquic.Endpoint {
+	e, err := xquic.Listen("udp", "localhost:0", config)
+	require.NoError(t, err)
+	t.Cleanup(func() { e.Close(context.Background()) }) //nolint:errcheck
+	return e
+}
+
+// connectXNetQUICServer connects a quic-go client to a golang.org/x/net/quic server.
+func connectXNetQUICServer(t *testing.T) (server, client quic.Connection) {
+	e := xnetQUICEndpoint(t, &xquic.Config{TLSConfig: generateTLSConfig(t)})
+	clientConn, err := quicgoquic.DialAddr(testContext(t), e.LocalAddr().String(), &tls.Config{
+		InsecureSkipVerify: true,
+		NextProtos:         []string{quic.MOQT23.String()},
+	}, &quicgoquic.Config{})
+	require.NoError(t, err)
+	serverConn, err := e.Accept(testContext(t))
+	require.NoError(t, err)
+	return xnetquic.NewServer(serverConn), quicgo.NewClient(clientConn)
+}
+
+// connectXNetQUICClient connects a golang.org/x/net/quic client to a quic-go server.
+func connectXNetQUICClient(t *testing.T) (server, client quic.Connection) {
+	listener := listen(t)
+	e := xnetQUICEndpoint(t, nil)
+	clientConn, err := e.Dial(testContext(t), "udp", listener.Addr().String(), &xquic.Config{
+		TLSConfig: &tls.Config{
+			MinVersion:         tls.VersionTLS13,
+			InsecureSkipVerify: true,
+			NextProtos:         []string{quic.MOQT23.String()},
+		},
+	})
+	require.NoError(t, err)
+	serverConn, err := listener.Accept(testContext(t))
+	require.NoError(t, err)
+	return quicgo.NewServer(serverConn), xnetquic.NewClient(clientConn)
 }
 
 func connectWebTransport(t *testing.T) (server, client quic.Connection) {
@@ -161,14 +202,18 @@ func (h *testHandler) HandleSubscribe(r *moqtransport.IncomingSubscribeRequest) 
 
 func setup(t *testing.T, tr transport, serverHandler, clientHandler moqtransport.Handler) (server, client *moqtransport.Session) {
 	serverConn, clientConn := tr.connect(t)
-	return newSessions(t, serverConn, clientConn, serverHandler, clientHandler)
+	return newSessions(t, tr, serverConn, clientConn, serverHandler, clientHandler)
 }
 
-func newSessions(t *testing.T, serverConn, clientConn quic.Connection, serverHandler, clientHandler moqtransport.Handler) (server, client *moqtransport.Session) {
-	server, err := moqtransport.NewSession(serverConn, testPath, moqtransport.WithHandler(serverHandler))
+func newSessions(t *testing.T, tr transport, serverConn, clientConn quic.Connection, serverHandler, clientHandler moqtransport.Handler) (server, client *moqtransport.Session) {
+	var opts []moqtransport.Option
+	if !tr.datagrams {
+		opts = append(opts, moqtransport.WithOptionalDatagrams())
+	}
+	server, err := moqtransport.NewSession(serverConn, testPath, append(opts, moqtransport.WithHandler(serverHandler))...)
 	require.NoError(t, err)
 	t.Cleanup(func() { server.CloseWithError(0, "") })
-	client, err = moqtransport.NewSession(clientConn, testPath, moqtransport.WithHandler(clientHandler))
+	client, err = moqtransport.NewSession(clientConn, testPath, append(opts, moqtransport.WithHandler(clientHandler))...)
 	require.NoError(t, err)
 	t.Cleanup(func() { client.CloseWithError(0, "") })
 	return server, client
@@ -224,6 +269,7 @@ func generateTLSConfig(t *testing.T) *tls.Config {
 			Certificate: [][]byte{certDER},
 			PrivateKey:  key,
 		}},
+		MinVersion: tls.VersionTLS13,
 		NextProtos: []string{quic.MOQT23.String(), http3.NextProtoH3},
 	}
 }

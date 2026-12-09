@@ -23,6 +23,7 @@ import (
 type endpoint struct {
 	server        bool
 	quic          bool
+	xnetquic      bool
 	addr          string
 	tlsConfig     *tls.Config
 	namespace     []string
@@ -40,6 +41,8 @@ func (e *endpoint) runClient(ctx context.Context, wt bool) error {
 	var err error
 	if wt {
 		conn, err = dialWebTransport(ctx, e.addr)
+	} else if e.xnetquic {
+		conn, err = dialXNetQUIC(ctx, e.addr)
 	} else {
 		conn, err = dialQUIC(ctx, e.addr)
 	}
@@ -98,7 +101,11 @@ func (e *endpoint) runServer(ctx context.Context) error {
 
 func (e *endpoint) handle(conn quic.Connection) error {
 	id := e.nextSessionID.Add(1)
-	session, err := moqtransport.NewSession(conn, "", moqtransport.WithHandler(&handler{endpoint: e, sessionID: id}))
+	opts := []moqtransport.Option{moqtransport.WithHandler(&handler{endpoint: e, sessionID: id})}
+	if e.xnetquic {
+		opts = append(opts, moqtransport.WithOptionalDatagrams())
+	}
+	session, err := moqtransport.NewSession(conn, "", opts...)
 	if err != nil {
 		return err
 	}

@@ -12,7 +12,7 @@ import (
 func TestHandshake(t *testing.T) {
 	forEachTransport(t, func(t *testing.T, tr transport) {
 		serverConn, clientConn := tr.connect(t)
-		server, client := newSessions(t, serverConn, clientConn, nil, nil)
+		server, client := newSessions(t, tr, serverConn, clientConn, nil, nil)
 
 		if serverConn.Protocol() == quic.ProtocolQUIC {
 			require.Eventually(t, func() bool {

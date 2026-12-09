@@ -18,8 +18,10 @@ import (
 	"github.com/mengelbart/moqtransport/quic"
 	"github.com/mengelbart/moqtransport/quic/quicgo"
 	"github.com/mengelbart/moqtransport/quic/webtransportgo"
+	"github.com/mengelbart/moqtransport/quic/xnetquic"
 	quicgoquic "github.com/quic-go/quic-go"
 	"github.com/quic-go/webtransport-go"
+	xquic "golang.org/x/net/quic"
 )
 
 const (
@@ -41,6 +43,7 @@ type options struct {
 	publish      bool
 	subscribe    bool
 	webtransport bool
+	xnetquic     bool
 	namespace    string
 	trackname    string
 }
@@ -60,6 +63,7 @@ func parseOptions(fs *flag.FlagSet, args []string) (*options, error) {
 	fs.BoolVar(&opts.publish, "publish", false, "publish a date track")
 	fs.BoolVar(&opts.subscribe, "subscribe", false, "subscribe to a date track")
 	fs.BoolVar(&opts.webtransport, "webtransport", false, "Use webtransport instead of QUIC (client only)")
+	fs.BoolVar(&opts.xnetquic, "xnetquic", false, "Use golang.org/x/net/quic instead of quic-go (client only)")
 	fs.StringVar(&opts.namespace, "namespace", "clock", "Namespace to subscribe to")
 	fs.StringVar(&opts.trackname, "trackname", "second", "Track to subscribe to")
 	err := fs.Parse(args[1:])
@@ -115,6 +119,7 @@ func runClient(opts *options) error {
 	h := &endpoint{
 		server:     false,
 		quic:       !opts.webtransport,
+		xnetquic:   opts.xnetquic,
 		addr:       opts.addr,
 		tlsConfig:  nil,
 		namespace:  []string{opts.namespace},
@@ -172,6 +177,24 @@ func dialQUIC(ctx context.Context, addr string) (quic.Connection, error) {
 		return nil, err
 	}
 	return quicgo.NewClient(conn), nil
+}
+
+func dialXNetQUIC(ctx context.Context, addr string) (quic.Connection, error) {
+	e, err := xquic.Listen("udp", ":0", nil)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := e.Dial(ctx, "udp", addr, &xquic.Config{
+		TLSConfig: &tls.Config{
+			MinVersion:         tls.VersionTLS13,
+			InsecureSkipVerify: true,
+			NextProtos:         []string{quic.MOQT23.String()},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return xnetquic.NewClient(conn), nil
 }
 
 func dialWebTransport(ctx context.Context, addr string) (quic.Connection, error) {
