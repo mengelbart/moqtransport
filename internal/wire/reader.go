@@ -21,12 +21,22 @@ type messageReader interface {
 // message, is io.ErrUnexpectedEOF, so that io.EOF keeps meaning that a stream
 // ended between messages.
 type boundedReader struct {
-	reader streamReader
-	n      int64
+	reader         streamReader
+	n              int64
+	budgetExceeded bool
+	parent         *boundedReader
 }
 
 func (r *boundedReader) reset(n int64) {
 	r.n = n
+	r.budgetExceeded = false
+}
+
+func (r *boundedReader) markBudgetExceeded() {
+	r.budgetExceeded = true
+	if r.parent != nil {
+		r.parent.markBudgetExceeded()
+	}
 }
 
 func (r *boundedReader) remaining() int64 {
@@ -38,6 +48,7 @@ func (r *boundedReader) Read(buf []byte) (int, error) {
 		return 0, nil
 	}
 	if r.n <= 0 {
+		r.markBudgetExceeded()
 		return 0, io.ErrUnexpectedEOF
 	}
 	if int64(len(buf)) > r.n {
@@ -53,6 +64,7 @@ func (r *boundedReader) Read(buf []byte) (int, error) {
 
 func (r *boundedReader) ReadByte() (byte, error) {
 	if r.n <= 0 {
+		r.markBudgetExceeded()
 		return 0, io.ErrUnexpectedEOF
 	}
 	b, err := r.reader.ReadByte()
@@ -177,6 +189,9 @@ func readBytes(r messageReader, n uint64) ([]byte, error) {
 	}
 	if rem := r.remaining(); rem >= 0 {
 		if n > uint64(rem) {
+			if br, ok := r.(*boundedReader); ok {
+				br.markBudgetExceeded()
+			}
 			return nil, io.ErrUnexpectedEOF
 		}
 		buf := make([]byte, n)
@@ -206,9 +221,13 @@ func tlvReader(r messageReader) (*boundedReader, error) {
 		return nil, err
 	}
 	if rem := r.remaining(); rem >= 0 && n > uint64(rem) {
+		if br, ok := r.(*boundedReader); ok {
+			br.markBudgetExceeded()
+		}
 		return nil, io.ErrUnexpectedEOF
 	}
-	return &boundedReader{reader: r, n: int64(n)}, nil
+	parent, _ := r.(*boundedReader)
+	return &boundedReader{reader: r, n: int64(n), parent: parent}, nil
 }
 
 // readRemaining reads the rest of a length delimited message body.

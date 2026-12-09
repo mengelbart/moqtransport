@@ -22,6 +22,7 @@ func TestValidateSetupOptions(t *testing.T) {
 				{Type: SetupOptionTypeMaxAuthTokenCacheSize, Varint: 1024},
 				{Type: SetupOptionTypeAuthority, Bytes: []byte("example.com")},
 				{Type: SetupOptionTypeMoqtImplementation, Bytes: []byte("moqtransport")},
+				MaxControlMessageSizeOption(65535),
 			},
 		},
 		{
@@ -76,4 +77,37 @@ func TestAllBytesSetupOptions(t *testing.T) {
 	assert.Equal(t, [][]byte{[]byte("a"), []byte("b")}, AllBytesSetupOptions(options, SetupOptionTypeAuthorizationToken))
 	assert.Nil(t, AllBytesSetupOptions(options, SetupOptionTypeAuthority))
 	assert.Nil(t, AllBytesSetupOptions(nil, SetupOptionTypeAuthorizationToken))
+}
+
+func TestMaxControlMessageSizeOption(t *testing.T) {
+	t.Run("absent returns default", func(t *testing.T) {
+		v, err := ParseMaxControlMessageSize(nil)
+		assert.NoError(t, err)
+		assert.Equal(t, DefaultMaxControlMessageSize, v)
+	})
+
+	t.Run("valid values", func(t *testing.T) {
+		for _, want := range []uint64{65535, 131072, 1 << 20} {
+			v, err := ParseMaxControlMessageSize([]KeyValuePair{MaxControlMessageSizeOption(want)})
+			assert.NoError(t, err)
+			assert.Equal(t, want, v)
+		}
+	})
+
+	t.Run("below minimum", func(t *testing.T) {
+		for _, val := range []uint64{0, 1, 65534} {
+			_, err := ParseMaxControlMessageSize([]KeyValuePair{MaxControlMessageSizeOption(val)})
+			assert.ErrorIs(t, err, ErrInvalidMaxControlMessageSize)
+		}
+	})
+
+	t.Run("malformed bytes", func(t *testing.T) {
+		for _, raw := range [][]byte{nil, {}, {0x80}, {0x01, 0x02}} {
+			_, err := ParseMaxControlMessageSize([]KeyValuePair{{
+				Type:  SetupOptionTypeMaxControlMessageSize,
+				Bytes: raw,
+			}})
+			assert.ErrorIs(t, err, ErrMalformedSetupOption)
+		}
+	})
 }

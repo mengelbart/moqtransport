@@ -123,8 +123,8 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 	for {
 		msg, err := r.stream.Read()
 		if err != nil {
-			if isParameterParseError(err) {
-				r.session.closeWithError(parameterViolation(err))
+			if se, ok := sessionParseError(err); ok {
+				r.session.closeWithError(se)
 			} else if !errors.Is(err, io.EOF) && !r.isClosed() {
 				r.session.closeOnError(err)
 			}

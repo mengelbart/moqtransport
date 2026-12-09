@@ -3,6 +3,8 @@ package wire
 import (
 	"errors"
 	"fmt"
+
+	"github.com/mengelbart/moqtransport/varint"
 )
 
 const (
@@ -11,7 +13,10 @@ const (
 	SetupOptionTypeMaxAuthTokenCacheSize uint64 = 0x04
 	SetupOptionTypeAuthority             uint64 = 0x05
 	SetupOptionTypeMoqtImplementation    uint64 = 0x07
+	SetupOptionTypeMaxControlMessageSize uint64 = 0x09
 )
+
+const DefaultMaxControlMessageSize uint64 = 65535
 
 var setupOptionNames = map[uint64]string{
 	SetupOptionTypePath:                  "PATH",
@@ -19,6 +24,7 @@ var setupOptionNames = map[uint64]string{
 	SetupOptionTypeMaxAuthTokenCacheSize: "MAX_AUTH_TOKEN_CACHE_SIZE",
 	SetupOptionTypeAuthority:             "AUTHORITY",
 	SetupOptionTypeMoqtImplementation:    "MOQT_IMPLEMENTATION",
+	SetupOptionTypeMaxControlMessageSize: "MAX_CONTROL_MESSAGE_SIZE",
 }
 
 var repeatableSetupOptions = map[uint64]bool{
@@ -26,7 +32,9 @@ var repeatableSetupOptions = map[uint64]bool{
 }
 
 var (
-	ErrDuplicateOption = errors.New("duplicate option")
+	ErrDuplicateOption              = errors.New("duplicate option")
+	ErrMalformedSetupOption         = errors.New("malformed setup option")
+	ErrInvalidMaxControlMessageSize = errors.New("max control message size below minimum")
 )
 
 func ValidateSetupOptions(options []KeyValuePair) error {
@@ -78,4 +86,29 @@ func VarintSetupOption(options []KeyValuePair, t uint64, def uint64) uint64 {
 		return o.Varint
 	}
 	return def
+}
+
+// MaxControlMessageSizeOption builds a MAX_CONTROL_MESSAGE_SIZE setup option.
+func MaxControlMessageSizeOption(size uint64) KeyValuePair {
+	return KeyValuePair{
+		Type:  SetupOptionTypeMaxControlMessageSize,
+		Bytes: varint.Append(nil, size),
+	}
+}
+
+// ParseMaxControlMessageSize extracts MAX_CONTROL_MESSAGE_SIZE from options,
+// returning DefaultMaxControlMessageSize when absent.
+func ParseMaxControlMessageSize(options []KeyValuePair) (uint64, error) {
+	b, ok := BytesSetupOption(options, SetupOptionTypeMaxControlMessageSize)
+	if !ok {
+		return DefaultMaxControlMessageSize, nil
+	}
+	v, n, err := varint.Parse(b)
+	if err != nil || n != len(b) {
+		return 0, fmt.Errorf("%w: MAX_CONTROL_MESSAGE_SIZE", ErrMalformedSetupOption)
+	}
+	if v < DefaultMaxControlMessageSize {
+		return 0, fmt.Errorf("%w: %d < %d", ErrInvalidMaxControlMessageSize, v, DefaultMaxControlMessageSize)
+	}
+	return v, nil
 }

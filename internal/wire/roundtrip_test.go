@@ -278,12 +278,12 @@ func TestParseBodyLongerThanMessage(t *testing.T) {
 	body := msg.append_v23(nil)
 
 	encoded := varint.Append(nil, uint64(msg.Type()))
-	encoded = append(encoded, byte((len(body)+1)>>8), byte(len(body)+1))
+	encoded = varint.Append(encoded, uint64(len(body)+1))
 	encoded = append(encoded, body...)
 	encoded = append(encoded, 0xff)
 
 	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
-	assert.ErrorIs(t, err, errLengthMismatch)
+	assert.ErrorIs(t, err, ErrLengthMismatch)
 }
 
 func TestParseRequestErrorRedirectWithoutRedirectCode(t *testing.T) {
@@ -297,11 +297,11 @@ func TestParseRequestErrorRedirectWithoutRedirectCode(t *testing.T) {
 	body[0] = 0x03
 
 	encoded := varint.Append(nil, uint64(msg.Type()))
-	encoded = append(encoded, byte(len(body)>>8), byte(len(body)))
+	encoded = varint.Append(encoded, uint64(len(body)))
 	encoded = append(encoded, body...)
 
 	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
-	assert.ErrorIs(t, err, errLengthMismatch)
+	assert.ErrorIs(t, err, ErrLengthMismatch)
 }
 
 // TestParseFetchUnknownType covers the one conditional whose discriminator is a
@@ -322,7 +322,7 @@ func TestParseFetchUnknownType(t *testing.T) {
 
 	// Rewrite the fetch type in place. It is the second varint of the body,
 	// after the one byte request ID.
-	body := len(varint.Append(nil, uint64(standalone.Type()))) + 2
+	body := len(varint.Append(nil, uint64(standalone.Type()))) + len(varint.Append(nil, uint64(len(standalone.append_v23(nil)))))
 	require.Equal(t, byte(FetchTypeStandalone), encoded[body+1])
 	encoded[body+1] = 0x04
 
@@ -333,4 +333,51 @@ func TestParseFetchUnknownType(t *testing.T) {
 func TestNewParserRejectsUnknownStreamType(t *testing.T) {
 	_, err := NewParser(bytes.NewReader(nil), 23, StreamType(7))
 	assert.Error(t, err)
+}
+
+func TestControlMessageVarintLengthOver65535(t *testing.T) {
+	msg := &Subscribe{
+		RequestID:      1,
+		TrackNamespace: [][]byte{[]byte("ns")},
+		TrackName:      bytes.Repeat([]byte("a"), 70000),
+		Parameters:     []Parameter{},
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, NewAppender(&buf, 23).Write(msg))
+
+	// Default limit (65535) rejects it with ErrFieldLengthExceeded.
+	pDefault, err := NewParser(bytes.NewReader(buf.Bytes()), 23, StreamTypeRequest)
+	require.NoError(t, err)
+	_, err = pDefault.Read()
+	assert.ErrorIs(t, err, ErrFieldLengthExceeded)
+
+	// Larger limit accepts it.
+	pLarge, err := NewParser(bytes.NewReader(buf.Bytes()), 23, StreamTypeRequest, WithParserMaxControlMessageSize(100000))
+	require.NoError(t, err)
+	got, err := pLarge.Read()
+	require.NoError(t, err)
+	assert.Equal(t, msg, got)
+}
+
+func TestAppenderMaxControlMessageSize(t *testing.T) {
+	msg := &GoAwayReq{NewSessionURI: "moqt://example.com/path", Timeout: 10}
+	var buf bytes.Buffer
+	appender := NewAppender(&buf, 23, WithAppenderMaxControlMessageSize(func() uint64 { return 5 }))
+	err := appender.Write(msg)
+	assert.ErrorIs(t, err, ErrControlMessageTooLarge)
+	assert.Empty(t, buf.Bytes())
+}
+
+func TestParseBodyShorterThanDeclaredLength(t *testing.T) {
+	msg := &GoAwayReq{NewSessionURI: "moqt://example", Timeout: 17}
+	body := msg.append_v23(nil)
+	require.Greater(t, len(body), 3)
+
+	encoded := varint.Append(nil, uint64(msg.Type()))
+	encoded = varint.Append(encoded, 3) // smaller than actual body
+	encoded = append(encoded, body...)
+
+	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
+	assert.ErrorIs(t, err, ErrLengthMismatch)
 }

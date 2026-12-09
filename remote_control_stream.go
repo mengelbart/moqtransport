@@ -41,6 +41,10 @@ func (s *remoteControlStream) readMessages() {
 				})
 				return
 			}
+			if se, ok := sessionParseError(err); ok {
+				s.s.closeWithError(se)
+				return
+			}
 			s.s.closeOnError(err)
 			return
 		}
