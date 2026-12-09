@@ -34,14 +34,21 @@ const (
 )
 
 type transport struct {
-	name    string
-	connect func(t *testing.T) (server, client quic.Connection)
+	name      string
+	connect   func(t *testing.T) (server, client quic.Connection)
+	datagrams bool
 }
 
 func transports() []transport {
 	return []transport{
-		{name: "quic", connect: connectQUIC},
-		{name: "webtransport", connect: connectWebTransport},
+		{name: "quic", connect: connectQUIC, datagrams: true},
+		{name: "webtransport", connect: connectWebTransport, datagrams: true},
+	}
+}
+
+func skipWithoutDatagrams(t *testing.T, tr transport) {
+	if !tr.datagrams {
+		t.Skip("transport does not support datagrams")
 	}
 }
 
@@ -154,6 +161,10 @@ func (h *testHandler) HandleSubscribe(r *moqtransport.IncomingSubscribeRequest) 
 
 func setup(t *testing.T, tr transport, serverHandler, clientHandler moqtransport.Handler) (server, client *moqtransport.Session) {
 	serverConn, clientConn := tr.connect(t)
+	return newSessions(t, serverConn, clientConn, serverHandler, clientHandler)
+}
+
+func newSessions(t *testing.T, serverConn, clientConn quic.Connection, serverHandler, clientHandler moqtransport.Handler) (server, client *moqtransport.Session) {
 	server, err := moqtransport.NewSession(serverConn, testPath, moqtransport.WithHandler(serverHandler))
 	require.NoError(t, err)
 	t.Cleanup(func() { server.CloseWithError(0, "") })
