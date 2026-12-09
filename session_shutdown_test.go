@@ -116,6 +116,11 @@ type testConnection struct {
 	// must be set before the session is created and is read-only afterwards.
 	sendDatagramErr error
 
+	// receiveDatagramErr, when set, is returned by every ReceiveDatagram
+	// call. It must be set before the session is created and is read-only
+	// afterwards.
+	receiveDatagramErr error
+
 	mu             sync.Mutex
 	readers        []*blockingReader
 	controlStream  *capturingStream
@@ -173,6 +178,9 @@ func newTestConnectionWithPerspective(t *testing.T, perspective quic.Perspective
 		}
 	}).AnyTimes()
 	c.EXPECT().ReceiveDatagram(gomock.Any()).DoAndReturn(func(ctx context.Context) ([]byte, error) {
+		if c.receiveDatagramErr != nil {
+			return nil, c.receiveDatagramErr
+		}
 		select {
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
@@ -474,6 +482,43 @@ func TestSubscribeAfterCloseFails(t *testing.T) {
 
 	_, err = session.Subscribe(context.Background(), [][]byte{[]byte("namespace")}, "track")
 	assert.Error(t, err)
+	goleak.VerifyNone(t)
+}
+
+// A connection without datagram support closes the session by default.
+func TestDatagramSupportDisabledClosesSession(t *testing.T) {
+	conn := newTestConnection(t)
+	conn.receiveDatagramErr = quic.ErrDatagramSupportDisabled
+
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+
+	<-session.Context().Done()
+	var sessionErr *SessionError
+	require.ErrorAs(t, context.Cause(session.Context()), &sessionErr)
+	assert.Equal(t, uint64(ErrorCodeInternal), sessionErr.Code)
+
+	session.CloseWithError(0, "closing")
+	assert.Equal(t, 1, conn.closes())
+	goleak.VerifyNone(t)
+}
+
+// With WithOptionalDatagrams, a connection without datagram support must not
+// close the session.
+func TestDatagramSupportDisabledKeepsSessionOpenWithOptionalDatagrams(t *testing.T) {
+	conn := newTestConnection(t)
+	conn.receiveDatagramErr = quic.ErrDatagramSupportDisabled
+
+	session, err := NewSession(conn, "", WithOptionalDatagrams())
+	require.NoError(t, err)
+
+	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
+	<-reader.drained
+
+	assert.NoError(t, session.Context().Err())
+	assert.Equal(t, 0, conn.closes())
+
+	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
 }
 

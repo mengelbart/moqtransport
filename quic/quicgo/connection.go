@@ -2,6 +2,7 @@ package quicgo
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/mengelbart/moqtransport/quic"
 	quicgo "github.com/quic-go/quic-go"
@@ -85,11 +86,22 @@ func (c *connection) OpenUniStreamSync(ctx context.Context) (quic.SendStream, er
 }
 
 func (c *connection) SendDatagram(b []byte) error {
-	return c.connection.SendDatagram(b)
+	err := c.connection.SendDatagram(b)
+	if err != nil {
+		state := c.connection.ConnectionState().SupportsDatagrams
+		if !state.Local || !state.Remote {
+			return fmt.Errorf("%w: %w", quic.ErrDatagramSupportDisabled, err)
+		}
+	}
+	return err
 }
 
 func (c *connection) ReceiveDatagram(ctx context.Context) ([]byte, error) {
-	return c.connection.ReceiveDatagram(ctx)
+	dgram, err := c.connection.ReceiveDatagram(ctx)
+	if err != nil && !c.connection.ConnectionState().SupportsDatagrams.Local {
+		return nil, fmt.Errorf("%w: %w", quic.ErrDatagramSupportDisabled, err)
+	}
+	return dgram, err
 }
 
 func (c *connection) CloseWithError(e uint64, msg string) error {

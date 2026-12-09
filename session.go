@@ -138,6 +138,16 @@ func WithMaxControlMessageSize(size uint64) Option {
 	}
 }
 
+// WithOptionalDatagrams keeps the session open on connections without datagram
+// support. MoQT requires datagrams, so by default such a session is closed.
+// Datagram objects can neither be sent nor received on such a session.
+func WithOptionalDatagrams() Option {
+	return func(s *Session) error {
+		s.optionalDatagrams = true
+		return nil
+	}
+}
+
 // A Session is an endpoint of a MoQ Session session.
 type Session struct {
 	logger *slog.Logger
@@ -180,6 +190,7 @@ type Session struct {
 	publishDoneTimeout         time.Duration
 	localMaxControlMessageSize uint64
 	peerMaxControlMessageSize  atomic.Uint64
+	optionalDatagrams          bool
 }
 
 // NewSession creates a session on conn. It never closes conn: if NewSession
@@ -403,6 +414,14 @@ func (s *Session) readDatagrams() {
 		if err != nil {
 			if s.ctx.Err() != nil {
 				s.logger.Debug("context canceled, stopping readDatagrams")
+				return
+			}
+			if errors.Is(err, quic.ErrDatagramSupportDisabled) {
+				if s.optionalDatagrams {
+					s.logger.Debug("datagrams not supported, stopping readDatagrams")
+					return
+				}
+				s.closeWithError(&SessionError{Code: uint64(ErrorCodeInternal), Reason: "datagrams not supported", Remote: false})
 				return
 			}
 			s.closeWithError(err)
