@@ -127,6 +127,27 @@ func isParameterParseError(err error) bool {
 	return errors.Is(err, wire.ErrUnknownParameter) || errors.Is(err, wire.ErrParameterTypeOverflow)
 }
 
+// sessionParseError maps wire parse errors that require closing the session to
+// their corresponding SessionError.
+func sessionParseError(err error) (*SessionError, bool) {
+	switch {
+	case errors.Is(err, wire.ErrFieldLengthExceeded):
+		return &SessionError{
+			Code:   uint64(ErrorCodeFieldLengthExceeded),
+			Reason: err.Error(),
+		}, true
+	case errors.Is(err, wire.ErrLengthMismatch):
+		return &SessionError{
+			Code:   uint64(ErrorCodeMalformedMessage),
+			Reason: err.Error(),
+		}, true
+	case isParameterParseError(err):
+		return parameterViolation(err), true
+	default:
+		return nil, false
+	}
+}
+
 // WithSubscriberPriority sets the priority of the subscription relative to
 // other subscriptions and fetches in the session. Lower values are delivered
 // first. The default is DefaultSubscriberPriority.

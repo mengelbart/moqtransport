@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/mengelbart/moqtransport/varint"
 )
 
-var errLengthMismatch = errors.New("length mismatch")
+var (
+	ErrLengthMismatch      = errors.New("length mismatch")
+	ErrFieldLengthExceeded = errors.New("control message length exceeds maximum")
+)
 
 type streamReader interface {
 	io.Reader
@@ -46,30 +50,46 @@ func parseMessage(m ControlMessage, r messageReader, version uint64) error {
 }
 
 type Parser struct {
-	bounded    *boundedReader
-	unbounded  *unboundedReader
-	payload    *payloadReader
-	version    uint64
-	streamType StreamType
-	objects    objectParser
-	closed     error
+	bounded               *boundedReader
+	unbounded             *unboundedReader
+	payload               *payloadReader
+	version               uint64
+	streamType            StreamType
+	objects               objectParser
+	closed                error
+	maxControlMessageSize uint64
 }
 
-func NewParser(r io.Reader, version uint64, streamType StreamType) (*Parser, error) {
+type ParserOption func(*Parser)
+
+// WithParserMaxControlMessageSize sets the maximum control message body length
+// accepted by the parser.
+func WithParserMaxControlMessageSize(size uint64) ParserOption {
+	return func(p *Parser) {
+		p.maxControlMessageSize = size
+	}
+}
+
+func NewParser(r io.Reader, version uint64, streamType StreamType, opts ...ParserOption) (*Parser, error) {
 	switch streamType {
 	case StreamTypeControl, StreamTypeRequest, StreamTypeData:
 	default:
 		return nil, fmt.Errorf("unknown stream type: %d", streamType)
 	}
 	reader := bufio.NewReader(r)
-	return &Parser{
-		bounded:    &boundedReader{reader: reader},
-		unbounded:  &unboundedReader{reader: reader},
-		payload:    &payloadReader{reader: reader},
-		version:    version,
-		streamType: streamType,
-		objects:    nil,
-	}, nil
+	p := &Parser{
+		bounded:               &boundedReader{reader: reader},
+		unbounded:             &unboundedReader{reader: reader},
+		payload:               &payloadReader{reader: reader},
+		version:               version,
+		streamType:            streamType,
+		objects:               nil,
+		maxControlMessageSize: DefaultMaxControlMessageSize,
+	}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p, nil
 }
 
 func (p *Parser) Read() (ControlMessage, error) {
@@ -94,9 +114,12 @@ func (p *Parser) Read() (ControlMessage, error) {
 		return p.readDataHeader(mt)
 	}
 
-	length, err := p.readLength()
+	length, err := varint.Read(p.unbounded)
 	if err != nil {
 		return nil, err
+	}
+	if length > p.maxControlMessageSize || length > math.MaxInt64 {
+		return nil, fmt.Errorf("%w: %d > %d", ErrFieldLengthExceeded, length, p.maxControlMessageSize)
 	}
 
 	m, err := p.controlMessage(mt)
@@ -106,6 +129,9 @@ func (p *Parser) Read() (ControlMessage, error) {
 
 	p.bounded.reset(int64(length))
 	if err := parseMessage(m, p.bounded, p.version); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) && p.bounded.budgetExceeded {
+			return nil, ErrLengthMismatch
+		}
 		return nil, err
 	}
 	// A message that under-reads its body would leave the rest of it in the
@@ -114,21 +140,9 @@ func (p *Parser) Read() (ControlMessage, error) {
 		if err := p.bounded.discard(); err != nil {
 			return nil, err
 		}
-		return nil, errLengthMismatch
+		return nil, ErrLengthMismatch
 	}
 	return m, nil
-}
-
-func (p *Parser) readLength() (uint16, error) {
-	hi, err := p.unbounded.ReadByte()
-	if err != nil {
-		return 0, err
-	}
-	lo, err := p.unbounded.ReadByte()
-	if err != nil {
-		return 0, err
-	}
-	return uint16(hi)<<8 | uint16(lo), nil
 }
 
 func (p *Parser) controlMessage(mt uint64) (ControlMessage, error) {

@@ -53,12 +53,12 @@ type requestStream struct {
 	streamCanceller
 }
 
-func newRequestStream(stream quic.Stream, version uint64) (*requestStream, error) {
-	parser, err := wire.NewParser(stream, version, wire.StreamTypeRequest)
+func (s *Session) newRequestStream(stream quic.Stream) (*requestStream, error) {
+	parser, err := s.newParser(stream, wire.StreamTypeRequest)
 	if err != nil {
 		return nil, err
 	}
-	return &requestStream{parser, wire.NewAppender(stream, version), stream, stream}, nil
+	return &requestStream{parser, s.newAppender(stream), stream, stream}, nil
 }
 
 func (s *requestStream) cancel(code StreamResetErrorCode) {
@@ -126,6 +126,18 @@ func WithPublishDoneTimeout(d time.Duration) Option {
 	}
 }
 
+// WithMaxControlMessageSize sets the maximum control message size in bytes
+// this endpoint is willing to receive. Values below 65535 are rejected.
+func WithMaxControlMessageSize(size uint64) Option {
+	return func(s *Session) error {
+		if size < wire.DefaultMaxControlMessageSize {
+			return fmt.Errorf("max control message size must be at least %d: %d", wire.DefaultMaxControlMessageSize, size)
+		}
+		s.localMaxControlMessageSize = size
+		return nil
+	}
+}
+
 // A Session is an endpoint of a MoQ Session session.
 type Session struct {
 	logger *slog.Logger
@@ -162,10 +174,12 @@ type Session struct {
 
 	publishedAliases *trackAliasAllocator
 
-	maxPendingObjects   int
-	maxPendingTracks    int
-	subscribeBufferSize int
-	publishDoneTimeout  time.Duration
+	maxPendingObjects          int
+	maxPendingTracks           int
+	subscribeBufferSize        int
+	publishDoneTimeout         time.Duration
+	localMaxControlMessageSize uint64
+	peerMaxControlMessageSize  atomic.Uint64
 }
 
 // NewSession creates a session on conn. It never closes conn: if NewSession
@@ -182,23 +196,25 @@ func NewSession(conn quic.Connection, path string, options ...Option) (*Session,
 	logger.Debug("creating new session", "version", version, "path", path)
 
 	s := &Session{
-		logger:              logger,
-		wg:                  sync.WaitGroup{},
-		conn:                conn,
-		requestIDs:          newRequestIDGenerator(uint64(conn.Perspective())),
-		peerRequestIDs:      make(map[uint64]struct{}),
-		remoteControlStream: nil,
-		localControlStream:  nil,
-		handler:             nil,
-		version:             version,
-		path:                path,
-		tracks:              make(map[uint64]*trackEntry),
-		publishedAliases:    newTrackAliasAllocator(),
-		maxPendingObjects:   defaultMaxPendingObjects,
-		maxPendingTracks:    defaultMaxPendingTracks,
-		subscribeBufferSize: defaultSubscribeBufferSize,
-		publishDoneTimeout:  defaultPublishDoneTimeout,
+		logger:                     logger,
+		wg:                         sync.WaitGroup{},
+		conn:                       conn,
+		requestIDs:                 newRequestIDGenerator(uint64(conn.Perspective())),
+		peerRequestIDs:             make(map[uint64]struct{}),
+		remoteControlStream:        nil,
+		localControlStream:         nil,
+		handler:                    nil,
+		version:                    version,
+		path:                       path,
+		tracks:                     make(map[uint64]*trackEntry),
+		publishedAliases:           newTrackAliasAllocator(),
+		maxPendingObjects:          defaultMaxPendingObjects,
+		maxPendingTracks:           defaultMaxPendingTracks,
+		subscribeBufferSize:        defaultSubscribeBufferSize,
+		publishDoneTimeout:         defaultPublishDoneTimeout,
+		localMaxControlMessageSize: wire.DefaultMaxControlMessageSize,
 	}
+	s.peerMaxControlMessageSize.Store(wire.DefaultMaxControlMessageSize)
 
 	for _, opt := range options {
 		if err := opt(s); err != nil {
@@ -210,7 +226,7 @@ func NewSession(conn quic.Connection, path string, options ...Option) (*Session,
 	if err != nil {
 		return nil, err
 	}
-	s.localControlStream = newLocalControlStream(wire.NewAppender(ctrlStream, uint64(version)))
+	s.localControlStream = newLocalControlStream(s.newAppender(ctrlStream))
 
 	s.ctx, s.cancelCtx = context.WithCancelCause(context.Background())
 
@@ -248,12 +264,24 @@ func (s *Session) Context() context.Context {
 	return s.ctx
 }
 
+func (s *Session) newAppender(w io.Writer) *wire.Appender {
+	return wire.NewAppender(w, uint64(s.version), wire.WithAppenderMaxControlMessageSize(s.peerMaxControlMessageSize.Load))
+}
+
+func (s *Session) newParser(r io.Reader, streamType wire.StreamType) (*wire.Parser, error) {
+	return wire.NewParser(r, uint64(s.version), streamType, wire.WithParserMaxControlMessageSize(s.localMaxControlMessageSize))
+}
+
 func (s *Session) sendSetup() {
 	setup := &wire.Setup{}
 	if s.conn.Protocol() == quic.ProtocolQUIC {
-		setup.Options = []wire.KeyValuePair{
-			{Type: wire.SetupOptionTypePath, Bytes: []byte(s.path)},
-		}
+		setup.Options = append(setup.Options, wire.KeyValuePair{
+			Type:  wire.SetupOptionTypePath,
+			Bytes: []byte(s.path),
+		})
+	}
+	if s.localMaxControlMessageSize > wire.DefaultMaxControlMessageSize {
+		setup.Options = append(setup.Options, wire.MaxControlMessageSizeOption(s.localMaxControlMessageSize))
 	}
 	if err := s.localControlStream.writeSetup(setup); err != nil {
 		s.closeOnError(err)
@@ -431,7 +459,7 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 	}
 	s.logger.Debug("got stream type", "streamID", stream.StreamID(), "streamType", streamType)
 
-	parser, err := wire.NewParser(br, uint64(s.version), streamType)
+	parser, err := s.newParser(br, streamType)
 	if err != nil {
 		s.logger.Error("failed to create parser", "streamID", stream.StreamID(), "error", err)
 		stream.Stop(uint32(StreamResetErrorCodeInternal))
@@ -440,16 +468,34 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 	msg, err := parser.Read()
 	if err != nil {
 		s.logger.Error("error while reading message", "streamID", stream.StreamID(), "error", err, "typ", typ)
+		if se, ok := sessionParseError(err); ok {
+			s.closeWithError(se)
+			return
+		}
 		s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("failed to parse message: %v", err), Remote: false})
 		return
 	}
 	switch m := msg.(type) {
 	case *wire.Setup:
+		if err := wire.ValidateSetupOptions(m.Options); err != nil {
+			s.closeWithError(&SessionError{Code: uint64(ErrorCodeInvalidParameter), Reason: err.Error(), Remote: false})
+			return
+		}
 		path, err := validatePathParameter(m.Options, s.conn.Protocol() == quic.ProtocolQUIC)
 		if err != nil {
 			s.closeWithError(&SessionError{Code: uint64(ErrorCodeInvalidPath), Reason: err.Error(), Remote: false})
 			return
 		}
+		peerMaxCtrlSize, err := wire.ParseMaxControlMessageSize(m.Options)
+		if err != nil {
+			code := ErrorCodeInvalidParameter
+			if errors.Is(err, wire.ErrMalformedSetupOption) {
+				code = ErrorCodeMalformedKeyValue
+			}
+			s.closeWithError(&SessionError{Code: uint64(code), Reason: err.Error(), Remote: false})
+			return
+		}
+		s.peerMaxControlMessageSize.Store(peerMaxCtrlSize)
 		rcs := newRemoteControlStream(m, parser, s)
 		if !s.setRemoteControlStream(rcs, path) {
 			s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: "duplicate control stream", Remote: false})
@@ -579,7 +625,7 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 		}
 	})
 
-	parser, err := wire.NewParser(stream, uint64(s.version), wire.StreamTypeRequest)
+	parser, err := s.newParser(stream, wire.StreamTypeRequest)
 	if err != nil {
 		stream.Stop(uint32(StreamResetErrorCodeInternal))
 		stream.Reset(uint32(StreamResetErrorCodeInternal))
@@ -587,8 +633,8 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 	}
 	msg, err := parser.Read()
 	if err != nil {
-		if isParameterParseError(err) {
-			s.closeWithError(parameterViolation(err))
+		if se, ok := sessionParseError(err); ok {
+			s.closeWithError(se)
 		}
 		stream.Stop(uint32(StreamResetErrorCodeInternal))
 		stream.Reset(uint32(StreamResetErrorCodeInternal))
@@ -619,7 +665,7 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 		if s.handler == nil {
 			return
 		}
-		request := newIncomingSubscribeRequest(m, params, s, &requestStream{parser, wire.NewAppender(stream, uint64(s.version)), stream, stream})
+		request := newIncomingSubscribeRequest(m, params, s, &requestStream{parser, s.newAppender(stream), stream, stream})
 		s.handler.HandleSubscribe(request)
 		request.readMessages()
 	case *wire.Publish:
@@ -641,7 +687,7 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 // rejectRequest answers a request with REQUEST_ERROR and finishes the stream.
 func (s *Session) rejectRequest(stream quic.Stream, requestID uint64, code RequestErrorCode, reason string) {
 	s.logger.Debug("rejecting request", "streamID", stream.StreamID(), "requestID", requestID, "code", code, "reason", reason)
-	appender := wire.NewAppender(stream, uint64(s.version))
+	appender := s.newAppender(stream)
 	if err := appender.Write(&wire.RequestError{
 		ErrorCode:   uint64(code),
 		ErrorReason: reason,
@@ -783,7 +829,7 @@ func (s *Session) Subscribe(
 		return nil, err
 	}
 	s.logger.Debug("opened new stream for subscribe request", "requestID", requestID, "namespace", namespace, "name", name)
-	rs, err := newRequestStream(stream, uint64(s.version))
+	rs, err := s.newRequestStream(stream)
 	if err != nil {
 		return nil, err
 	}
@@ -884,7 +930,7 @@ func (s *Session) GoAway(uri string, timeout time.Duration) error {
 		Timeout:       uint64(timeout.Milliseconds()),
 		RequestID:     requestID,
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, wire.ErrControlMessageTooLarge) {
 		s.closeOnError(err)
 	}
 	return err

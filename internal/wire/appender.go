@@ -1,24 +1,40 @@
 package wire
 
 import (
-	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
-	"math"
 
 	"github.com/mengelbart/moqtransport/varint"
 )
 
+var ErrControlMessageTooLarge = errors.New("control message exceeds maximum size")
+
 type Appender struct {
-	writer  io.Writer
-	version uint64
+	writer                io.Writer
+	version               uint64
+	maxControlMessageSize func() uint64
 }
 
-func NewAppender(w io.Writer, version uint64) *Appender {
-	return &Appender{
+type AppenderOption func(*Appender)
+
+// WithAppenderMaxControlMessageSize sets a dynamic limit on control message
+// body length. Messages exceeding the limit are rejected before writing.
+func WithAppenderMaxControlMessageSize(fn func() uint64) AppenderOption {
+	return func(a *Appender) {
+		a.maxControlMessageSize = fn
+	}
+}
+
+func NewAppender(w io.Writer, version uint64, opts ...AppenderOption) *Appender {
+	a := &Appender{
 		writer:  w,
 		version: version,
 	}
+	for _, opt := range opts {
+		opt(a)
+	}
+	return a
 }
 
 func (a *Appender) Write(msg ControlMessage) error {
@@ -65,22 +81,22 @@ func (a *Appender) WriteObjectHeader(msg ControlMessage) error {
 }
 
 func (a *Appender) writeControlMessage(buf []byte, msg ControlMessage) error {
-	buf = varint.Append(buf, uint64(msg.Type()))
-	tl := len(buf)
-	buf = append(buf, 0x00, 0x00) // length placeholder
-
-	buf, err := a.serializeMessage(buf, msg)
+	body, err := a.serializeMessage(buf, msg)
 	if err != nil {
 		return err
 	}
-
-	length := len(buf[tl+2:])
-	if length > math.MaxUint16 {
-		return fmt.Errorf("control message too large")
+	if a.maxControlMessageSize != nil {
+		if limit := a.maxControlMessageSize(); uint64(len(body)) > limit {
+			return fmt.Errorf("%w: %d > %d", ErrControlMessageTooLarge, len(body), limit)
+		}
 	}
-	binary.BigEndian.PutUint16(buf[tl:tl+2], uint16(length))
 
-	return a.writeBuffer(buf)
+	hdr := make([]byte, 0, 16+len(body))
+	hdr = varint.Append(hdr, uint64(msg.Type()))
+	hdr = varint.Append(hdr, uint64(len(body)))
+	hdr = append(hdr, body...)
+
+	return a.writeBuffer(hdr)
 }
 
 func (a *Appender) serializeMessage(buf []byte, msg ControlMessage) ([]byte, error) {

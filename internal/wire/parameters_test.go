@@ -19,7 +19,7 @@ func parseParameterBytes(buf []byte) ([]Parameter, error) {
 		return nil, err
 	}
 	if r.remaining() != 0 {
-		return nil, errLengthMismatch
+		return nil, ErrLengthMismatch
 	}
 	return params, nil
 }
@@ -129,7 +129,7 @@ func TestParseParametersTruncated(t *testing.T) {
 	for i := 1; i < len(buf); i++ {
 		_, err := parseParameterBytes(buf[:i])
 		assert.Error(t, err, "truncated to %v of %v bytes", i, len(buf))
-		if err != errLengthMismatch {
+		if err != ErrLengthMismatch {
 			assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "truncated to %v of %v bytes", i, len(buf))
 		}
 	}
