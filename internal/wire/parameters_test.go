@@ -14,7 +14,7 @@ import (
 
 func parseParameterBytes(buf []byte) ([]Parameter, error) {
 	r := &boundedReader{reader: bytes.NewReader(buf), n: int64(len(buf))}
-	params, err := parseParameters_v18(r)
+	params, err := parseParameters_v23(r)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func TestParameterRoundTrip(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			buf := appendParameters_v18(nil, []Parameter{tc.param})
+			buf := appendParameters_v23(nil, []Parameter{tc.param})
 			assert.Equal(t, tc.want, buf)
 			got, err := parseParameterBytes(buf)
 			require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestParseParametersEmpty(t *testing.T) {
 	got, err := parseParameterBytes([]byte{0x00})
 	require.NoError(t, err)
 	assert.Empty(t, got)
-	assert.Equal(t, []byte{0x00}, appendParameters_v18(nil, nil))
+	assert.Equal(t, []byte{0x00}, appendParameters_v23(nil, nil))
 }
 
 func TestParseParametersUnknownType(t *testing.T) {
@@ -125,7 +125,7 @@ func TestParseParametersTypeOverflow(t *testing.T) {
 }
 
 func TestParseParametersTruncated(t *testing.T) {
-	buf := appendParameters_v18(nil, params())
+	buf := appendParameters_v23(nil, params())
 	for i := 1; i < len(buf); i++ {
 		_, err := parseParameterBytes(buf[:i])
 		assert.Error(t, err, "truncated to %v of %v bytes", i, len(buf))

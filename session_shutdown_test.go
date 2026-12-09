@@ -145,7 +145,7 @@ func newTestConnectionWithPerspective(t *testing.T, perspective quic.Perspective
 		datagrams:      make(chan []byte, 1),
 		openedStreams:  make(chan *blockingReader, 8),
 	}
-	c.EXPECT().ApplicationProtocol().Return(quic.MOQT18).AnyTimes()
+	c.EXPECT().ApplicationProtocol().Return(quic.MOQT23).AnyTimes()
 	c.EXPECT().Perspective().Return(perspective).AnyTimes()
 	c.EXPECT().Protocol().Return(quic.ProtocolQUIC).AnyTimes()
 	c.EXPECT().OpenUniStream().DoAndReturn(func() (quic.SendStream, error) {
@@ -400,7 +400,7 @@ func (c *testConnection) sendDatagram(data []byte) {
 func encodeControlMessage(t *testing.T, msg wire.ControlMessage) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	require.NoError(t, wire.NewAppender(&buf, 18).Write(msg))
+	require.NoError(t, wire.NewAppender(&buf, 23).Write(msg))
 	return buf.Bytes()
 }
 
@@ -519,7 +519,7 @@ func TestUnhandledRequestTypeRejected(t *testing.T) {
 	}))
 	<-stream.closed
 
-	parser, err := wire.NewParser(bytes.NewReader(stream.written()), 18, wire.StreamTypeRequest)
+	parser, err := wire.NewParser(bytes.NewReader(stream.written()), 23, wire.StreamTypeRequest)
 	require.NoError(t, err)
 	msg, err := parser.Read()
 	require.NoError(t, err)

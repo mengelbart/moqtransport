@@ -4,22 +4,18 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *Publish) append_v18(buf []byte) []byte {
+func (m *PublishNamespace) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.RequestID))
 	buf = varint.Append(buf, uint64(len(m.TrackNamespace)))
 	for _, v := range m.TrackNamespace {
 		buf = varint.Append(buf, uint64(len(v)))
 		buf = append(buf, v...)
 	}
-	buf = varint.Append(buf, uint64(len(m.TrackName)))
-	buf = append(buf, m.TrackName...)
-	buf = varint.Append(buf, uint64(m.TrackAlias))
-	buf = appendParameters_v18(buf, m.Parameters)
-	buf = appendKeyValuePairs_v18(buf, m.Properties)
+	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
 
-func (m *Publish) parse_v18(r messageReader) error {
+func (m *PublishNamespace) parse_v23(r messageReader) error {
 	var err error
 
 	m.RequestID, err = varint.Read(r)
@@ -49,28 +45,7 @@ func (m *Publish) parse_v18(r messageReader) error {
 		m.TrackNamespace = append(m.TrackNamespace, value)
 	}
 
-	var TrackNameLength uint64
-	TrackNameLength, err = varint.Read(r)
-	if err != nil {
-		return err
-	}
-
-	m.TrackName, err = readBytes(r, TrackNameLength)
-	if err != nil {
-		return err
-	}
-
-	m.TrackAlias, err = varint.Read(r)
-	if err != nil {
-		return err
-	}
-
-	m.Parameters, err = parseParameters_v18(r)
-	if err != nil {
-		return err
-	}
-
-	m.Properties, err = parseKeyValuePairsRemaining_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}

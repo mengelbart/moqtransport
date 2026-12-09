@@ -73,7 +73,7 @@ func connectQUIC(t *testing.T) (server, client quic.Connection) {
 	listener := listen(t)
 	clientConn, err := quicgoquic.DialAddr(testContext(t), listener.Addr().String(), &tls.Config{
 		InsecureSkipVerify: true,
-		NextProtos:         []string{quic.MOQT18.String()},
+		NextProtos:         []string{quic.MOQT23.String()},
 	}, &quicgoquic.Config{
 		EnableDatagrams:                  true,
 		EnableStreamResetPartialDelivery: true,
@@ -92,7 +92,7 @@ func connectWebTransport(t *testing.T) (server, client quic.Connection) {
 		H3: &http3.Server{
 			Handler: mux,
 		},
-		ApplicationProtocols: []string{quic.MOQT18.String()},
+		ApplicationProtocols: []string{quic.MOQT23.String()},
 	}
 	mux.HandleFunc(testPath, func(w http.ResponseWriter, r *http.Request) {
 		session, err := wt.Upgrade(w, r)
@@ -120,7 +120,7 @@ func connectWebTransport(t *testing.T) (server, client quic.Connection) {
 			EnableDatagrams:                  true,
 			EnableStreamResetPartialDelivery: true,
 		},
-		ApplicationProtocols: []string{quic.MOQT18.String()},
+		ApplicationProtocols: []string{quic.MOQT23.String()},
 	}
 	port := listener.Addr().(*net.UDPAddr).Port
 	_, clientSession, err := dialer.Dial(testContext(t), fmt.Sprintf("https://localhost:%d%s", port, testPath), nil)
@@ -213,6 +213,6 @@ func generateTLSConfig(t *testing.T) *tls.Config {
 			Certificate: [][]byte{certDER},
 			PrivateKey:  key,
 		}},
-		NextProtos: []string{quic.MOQT18.String(), http3.NextProtoH3},
+		NextProtos: []string{quic.MOQT23.String(), http3.NextProtoH3},
 	}
 }

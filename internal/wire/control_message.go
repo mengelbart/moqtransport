@@ -40,6 +40,6 @@ type ControlMessageType uint64
 
 type ControlMessage interface {
 	Type() ControlMessageType
-	parse_v18(messageReader) error
-	append_v18([]byte) []byte
+	parse_v23(messageReader) error
+	append_v23([]byte) []byte
 }

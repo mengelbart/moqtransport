@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *NamespaceDone) append_v18(buf []byte) []byte {
+func (m *NamespaceDone) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(len(m.TrackNamespaceSuffix)))
 	for _, v := range m.TrackNamespaceSuffix {
 		buf = varint.Append(buf, uint64(len(v)))
@@ -13,7 +13,7 @@ func (m *NamespaceDone) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *NamespaceDone) parse_v18(r messageReader) error {
+func (m *NamespaceDone) parse_v23(r messageReader) error {
 	var err error
 
 	var numTrackNamespaceSuffix uint64

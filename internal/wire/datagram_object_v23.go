@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *DatagramObject) append_v18(buf []byte) []byte {
+func (m *DatagramObject) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.TrackAlias))
 	buf = varint.Append(buf, uint64(m.GroupID))
 	if !m.ZeroObjectID() {
@@ -14,7 +14,7 @@ func (m *DatagramObject) append_v18(buf []byte) []byte {
 		buf = append(buf, m.PublisherPriority)
 	}
 	if m.HasProperties() {
-		PropertiesBuf := appendKeyValuePairs_v18(nil, m.Properties)
+		PropertiesBuf := appendKeyValuePairs_v23(nil, m.Properties)
 		buf = varint.Append(buf, uint64(len(PropertiesBuf)))
 		buf = append(buf, PropertiesBuf...)
 	}
@@ -27,7 +27,7 @@ func (m *DatagramObject) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *DatagramObject) parse_v18(r messageReader) error {
+func (m *DatagramObject) parse_v23(r messageReader) error {
 	var err error
 
 	m.TrackAlias, err = varint.Read(r)
@@ -55,7 +55,7 @@ func (m *DatagramObject) parse_v18(r messageReader) error {
 	}
 
 	if m.HasProperties() {
-		m.Properties, err = parseKeyValuePairsTLV_v18(r)
+		m.Properties, err = parseKeyValuePairsTLV_v23(r)
 		if err != nil {
 			return err
 		}

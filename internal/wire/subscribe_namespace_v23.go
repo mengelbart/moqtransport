@@ -4,18 +4,18 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *PublishNamespace) append_v18(buf []byte) []byte {
+func (m *SubscribeNamespace) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.RequestID))
-	buf = varint.Append(buf, uint64(len(m.TrackNamespace)))
-	for _, v := range m.TrackNamespace {
+	buf = varint.Append(buf, uint64(len(m.TrackNamespacePrefix)))
+	for _, v := range m.TrackNamespacePrefix {
 		buf = varint.Append(buf, uint64(len(v)))
 		buf = append(buf, v...)
 	}
-	buf = appendParameters_v18(buf, m.Parameters)
+	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
 
-func (m *PublishNamespace) parse_v18(r messageReader) error {
+func (m *SubscribeNamespace) parse_v23(r messageReader) error {
 	var err error
 
 	m.RequestID, err = varint.Read(r)
@@ -23,14 +23,14 @@ func (m *PublishNamespace) parse_v18(r messageReader) error {
 		return err
 	}
 
-	var numTrackNamespace uint64
-	numTrackNamespace, err = varint.Read(r)
+	var numTrackNamespacePrefix uint64
+	numTrackNamespacePrefix, err = varint.Read(r)
 	if err != nil {
 		return err
 	}
 
-	m.TrackNamespace = make([][]byte, 0)
-	for range numTrackNamespace {
+	m.TrackNamespacePrefix = make([][]byte, 0)
+	for range numTrackNamespacePrefix {
 		var length uint64
 		length, err = varint.Read(r)
 		if err != nil {
@@ -42,10 +42,10 @@ func (m *PublishNamespace) parse_v18(r messageReader) error {
 		if err != nil {
 			return err
 		}
-		m.TrackNamespace = append(m.TrackNamespace, value)
+		m.TrackNamespacePrefix = append(m.TrackNamespacePrefix, value)
 	}
 
-	m.Parameters, err = parseParameters_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}

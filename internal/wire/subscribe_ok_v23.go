@@ -4,14 +4,14 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *SubscribeOk) append_v18(buf []byte) []byte {
+func (m *SubscribeOk) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.TrackAlias))
-	buf = appendParameters_v18(buf, m.Parameters)
-	buf = appendKeyValuePairs_v18(buf, m.Properties)
+	buf = appendParameters_v23(buf, m.Parameters)
+	buf = appendKeyValuePairs_v23(buf, m.Properties)
 	return buf
 }
 
-func (m *SubscribeOk) parse_v18(r messageReader) error {
+func (m *SubscribeOk) parse_v23(r messageReader) error {
 	var err error
 
 	m.TrackAlias, err = varint.Read(r)
@@ -19,12 +19,12 @@ func (m *SubscribeOk) parse_v18(r messageReader) error {
 		return err
 	}
 
-	m.Parameters, err = parseParameters_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}
 
-	m.Properties, err = parseKeyValuePairsRemaining_v18(r)
+	m.Properties, err = parseKeyValuePairsRemaining_v23(r)
 	if err != nil {
 		return err
 	}

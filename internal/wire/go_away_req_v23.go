@@ -4,14 +4,14 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *GoAwayReq) append_v18(buf []byte) []byte {
+func (m *GoAwayReq) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(len(m.NewSessionURI)))
 	buf = append(buf, []byte(m.NewSessionURI)...)
 	buf = varint.Append(buf, uint64(m.Timeout))
 	return buf
 }
 
-func (m *GoAwayReq) parse_v18(r messageReader) error {
+func (m *GoAwayReq) parse_v23(r messageReader) error {
 	var err error
 
 	var NewSessionURILength uint64

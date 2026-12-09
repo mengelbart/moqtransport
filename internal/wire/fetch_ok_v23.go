@@ -6,19 +6,19 @@ import (
 	"errors"
 )
 
-func (m *FetchOk) append_v18(buf []byte) []byte {
+func (m *FetchOk) append_v23(buf []byte) []byte {
 	if m.EndOfTrack {
 		buf = append(buf, byte(1))
 	} else {
 		buf = append(buf, byte(0))
 	}
-	buf = m.EndLocation.append_v18(buf)
-	buf = appendParameters_v18(buf, m.Parameters)
-	buf = appendKeyValuePairs_v18(buf, m.Properties)
+	buf = m.EndLocation.append_v23(buf)
+	buf = appendParameters_v23(buf, m.Parameters)
+	buf = appendKeyValuePairs_v23(buf, m.Properties)
 	return buf
 }
 
-func (m *FetchOk) parse_v18(r messageReader) error {
+func (m *FetchOk) parse_v23(r messageReader) error {
 	var err error
 
 	var EndOfTrackByte byte
@@ -31,16 +31,16 @@ func (m *FetchOk) parse_v18(r messageReader) error {
 	}
 	m.EndOfTrack = EndOfTrackByte > 0
 
-	if err = m.EndLocation.parse_v18(r); err != nil {
+	if err = m.EndLocation.parse_v23(r); err != nil {
 		return err
 	}
 
-	m.Parameters, err = parseParameters_v18(r)
+	m.Parameters, err = parseParameters_v23(r)
 	if err != nil {
 		return err
 	}
 
-	m.Properties, err = parseKeyValuePairsRemaining_v18(r)
+	m.Properties, err = parseKeyValuePairsRemaining_v23(r)
 	if err != nil {
 		return err
 	}

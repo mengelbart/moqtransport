@@ -55,7 +55,7 @@ func requireSessionOpen(t *testing.T, session *Session) {
 // stream.
 func controlStreamMessages(t *testing.T, conn *testConnection) []wire.ControlMessage {
 	t.Helper()
-	parser, err := wire.NewParser(bytes.NewReader(conn.controlStreamWritten()), 18, wire.StreamTypeControl)
+	parser, err := wire.NewParser(bytes.NewReader(conn.controlStreamWritten()), 23, wire.StreamTypeControl)
 	require.NoError(t, err)
 	var msgs []wire.ControlMessage
 	for {
@@ -81,7 +81,7 @@ func sentGoAway(t *testing.T, conn *testConnection) *wire.GoAwayCtrl {
 // requestStreamMessage decodes the single message written on a request stream.
 func requestStreamMessage(t *testing.T, data []byte) wire.ControlMessage {
 	t.Helper()
-	parser, err := wire.NewParser(bytes.NewReader(data), 18, wire.StreamTypeRequest)
+	parser, err := wire.NewParser(bytes.NewReader(data), 23, wire.StreamTypeRequest)
 	require.NoError(t, err)
 	msg, err := parser.Read()
 	require.NoError(t, err)

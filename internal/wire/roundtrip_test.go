@@ -144,7 +144,7 @@ func roundTripCases() []struct {
 func encode(t *testing.T, msg ControlMessage) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	require.NoError(t, NewAppender(&buf, 18).Write(msg))
+	require.NoError(t, NewAppender(&buf, 23).Write(msg))
 	return buf.Bytes()
 }
 
@@ -190,7 +190,7 @@ func TestMessageRoundTrip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			encoded := encode(t, tc.msg)
 
-			got, err := mustParser(t, bytes.NewReader(encoded), 18, tc.streamType).Read()
+			got, err := mustParser(t, bytes.NewReader(encoded), 23, tc.streamType).Read()
 			require.NoError(t, err)
 			assert.Equal(t, tc.msg, got)
 		})
@@ -215,9 +215,9 @@ var deltaPairBytes = []byte{
 func TestSetupOptionsBytes(t *testing.T) {
 	msg := &Setup{Options: deltaPairs()}
 
-	assert.Equal(t, deltaPairBytes, msg.append_v18(nil))
+	assert.Equal(t, deltaPairBytes, msg.append_v23(nil))
 
-	got, err := mustParser(t, bytes.NewReader(encode(t, msg)), 18, StreamTypeControl).Read()
+	got, err := mustParser(t, bytes.NewReader(encode(t, msg)), 23, StreamTypeControl).Read()
 	require.NoError(t, err)
 	assert.Equal(t, msg, got)
 }
@@ -241,12 +241,12 @@ func TestParameterListBytes(t *testing.T) {
 		0x17, 0xc8, // delta 23, SUBSCRIBER_PRIORITY: uint8 200
 		0x14, 0x01, 0x02, 'n', 's', // delta 20, TRACK_NAMESPACE_PREFIX: one tuple
 	}
-	assert.Equal(t, want, msg.append_v18(nil))
+	assert.Equal(t, want, msg.append_v23(nil))
 
 	sorted := &RequestUpdate{RequestID: 7, Parameters: []Parameter{
 		msg.Parameters[3], msg.Parameters[1], msg.Parameters[2], msg.Parameters[4], msg.Parameters[0], msg.Parameters[5],
 	}}
-	got, err := mustParser(t, bytes.NewReader(encode(t, msg)), 18, StreamTypeRequest).Read()
+	got, err := mustParser(t, bytes.NewReader(encode(t, msg)), 23, StreamTypeRequest).Read()
 	require.NoError(t, err)
 	assert.Equal(t, sorted, got)
 }
@@ -263,7 +263,7 @@ func TestMessageTruncated(t *testing.T) {
 				if i == 0 {
 					want = io.EOF
 				}
-				_, err := mustParser(t, bytes.NewReader(encoded[:i]), 18, tc.streamType).Read()
+				_, err := mustParser(t, bytes.NewReader(encoded[:i]), 23, tc.streamType).Read()
 				assert.ErrorIs(t, err, want, fmt.Sprintf("truncated to %v of %v bytes", i, len(encoded)))
 			}
 		})
@@ -275,14 +275,14 @@ func TestMessageTruncated(t *testing.T) {
 // after it.
 func TestParseBodyLongerThanMessage(t *testing.T) {
 	msg := &GoAwayReq{NewSessionURI: "moqt://example", Timeout: 17}
-	body := msg.append_v18(nil)
+	body := msg.append_v23(nil)
 
 	encoded := varint.Append(nil, uint64(msg.Type()))
 	encoded = append(encoded, byte((len(body)+1)>>8), byte(len(body)+1))
 	encoded = append(encoded, body...)
 	encoded = append(encoded, 0xff)
 
-	_, err := mustParser(t, bytes.NewReader(encoded), 18, StreamTypeRequest).Read()
+	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
 	assert.ErrorIs(t, err, errLengthMismatch)
 }
 
@@ -292,7 +292,7 @@ func TestParseRequestErrorRedirectWithoutRedirectCode(t *testing.T) {
 		ErrorReason: "nope",
 		Redirect:    Redirect{ConnectURI: "moqt://example", TrackName: []byte("t")},
 	}
-	body := msg.append_v18(nil)
+	body := msg.append_v23(nil)
 	require.Equal(t, byte(RequestErrorCodeRedirect), body[0])
 	body[0] = 0x03
 
@@ -300,7 +300,7 @@ func TestParseRequestErrorRedirectWithoutRedirectCode(t *testing.T) {
 	encoded = append(encoded, byte(len(body)>>8), byte(len(body)))
 	encoded = append(encoded, body...)
 
-	_, err := mustParser(t, bytes.NewReader(encoded), 18, StreamTypeRequest).Read()
+	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
 	assert.ErrorIs(t, err, errLengthMismatch)
 }
 
@@ -326,11 +326,11 @@ func TestParseFetchUnknownType(t *testing.T) {
 	require.Equal(t, byte(FetchTypeStandalone), encoded[body+1])
 	encoded[body+1] = 0x04
 
-	_, err := mustParser(t, bytes.NewReader(encoded), 18, StreamTypeRequest).Read()
+	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
 	assert.Error(t, err)
 }
 
 func TestNewParserRejectsUnknownStreamType(t *testing.T) {
-	_, err := NewParser(bytes.NewReader(nil), 18, StreamType(7))
+	_, err := NewParser(bytes.NewReader(nil), 23, StreamType(7))
 	assert.Error(t, err)
 }

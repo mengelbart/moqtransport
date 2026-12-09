@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *SubgroupHeader) append_v18(buf []byte) []byte {
+func (m *SubgroupHeader) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.TrackAlias))
 	buf = varint.Append(buf, uint64(m.GroupID))
 	if m.explicitSubgroupID() {
@@ -16,7 +16,7 @@ func (m *SubgroupHeader) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *SubgroupHeader) parse_v18(r messageReader) error {
+func (m *SubgroupHeader) parse_v23(r messageReader) error {
 	var err error
 
 	m.TrackAlias, err = varint.Read(r)

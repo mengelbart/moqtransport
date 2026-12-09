@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *Redirect) append_v18(buf []byte) []byte {
+func (m *Redirect) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(len(m.ConnectURI)))
 	buf = append(buf, []byte(m.ConnectURI)...)
 	buf = varint.Append(buf, uint64(len(m.TrackNamespace)))
@@ -17,7 +17,7 @@ func (m *Redirect) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *Redirect) parse_v18(r messageReader) error {
+func (m *Redirect) parse_v23(r messageReader) error {
 	var err error
 
 	var ConnectURILength uint64

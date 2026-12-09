@@ -1,5 +1,5 @@
 // Package varint implements variable length integers as defined in
-// https://datatracker.ietf.org/doc/html/draft-ietf-moq-transport-19#name-variable-length-integers
+// https://datatracker.ietf.org/doc/html/draft-ietf-moq-transport-23#name-variable-length-integers
 package varint
 
 import (

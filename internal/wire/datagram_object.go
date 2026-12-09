@@ -71,7 +71,7 @@ func (m *DatagramObject) SetStatus(v bool) {
 
 func (m *DatagramObject) AppendDatagram(buf []byte) []byte {
 	buf = varint.Append(buf, m.typ)
-	return m.append_v18(buf)
+	return m.append_v23(buf)
 }
 
 func (m *DatagramObject) Parse(data []byte) error {
@@ -88,7 +88,7 @@ func (m *DatagramObject) Parse(data []byte) error {
 
 	r := &boundedReader{reader: br}
 	r.reset(int64(br.Len()))
-	if err := m.parse_v18(r); err != nil {
+	if err := m.parse_v23(r); err != nil {
 		return err
 	}
 	if m.HasProperties() && len(m.Properties) == 0 {

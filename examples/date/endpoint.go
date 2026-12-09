@@ -68,7 +68,7 @@ func (e *endpoint) runServer(ctx context.Context) error {
 			Addr:      e.addr,
 			TLSConfig: e.tlsConfig,
 		},
-		ApplicationProtocols: []string{quic.MOQT18.String()},
+		ApplicationProtocols: []string{quic.MOQT23.String()},
 	}
 	if e.publish {
 		go e.setupDateTrack()
@@ -90,7 +90,7 @@ func (e *endpoint) runServer(ctx context.Context) error {
 		if conn.ConnectionState().TLS.NegotiatedProtocol == "h3" {
 			go wt.ServeQUICConn(conn) //nolint:errcheck
 		}
-		if conn.ConnectionState().TLS.NegotiatedProtocol == quic.MOQT18.String() {
+		if conn.ConnectionState().TLS.NegotiatedProtocol == quic.MOQT23.String() {
 			go e.handle(quicgo.NewServer(conn)) //nolint:errcheck
 		}
 	}

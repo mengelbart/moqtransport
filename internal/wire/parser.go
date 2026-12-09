@@ -32,8 +32,8 @@ type validator interface {
 
 func parseMessage(m ControlMessage, r messageReader, version uint64) error {
 	switch version {
-	case 18:
-		if err := m.parse_v18(r); err != nil {
+	case 23:
+		if err := m.parse_v23(r); err != nil {
 			return err
 		}
 	default:

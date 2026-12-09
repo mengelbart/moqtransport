@@ -92,7 +92,7 @@ func TestAppendKeyValuePairs(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%v", i), func(t *testing.T) {
 			in := append([]KeyValuePair{}, tc.pairs...)
-			res := appendKeyValuePairs_v18(tc.buf, tc.pairs)
+			res := appendKeyValuePairs_v23(tc.buf, tc.pairs)
 			assert.Equal(t, tc.expect, res)
 			assert.Equal(t, in, tc.pairs, "input must not be reordered in place")
 		})
@@ -187,7 +187,7 @@ func TestParseKeyValuePair(t *testing.T) {
 		t.Run(fmt.Sprintf("%v", i), func(t *testing.T) {
 			r := newTestBoundedReader(t, tc.data, int64(len(tc.data)))
 
-			res, err := parseKeyValuePair_v18(r, tc.prev)
+			res, err := parseKeyValuePair_v23(r, tc.prev)
 			assert.Equal(t, tc.expect, res)
 			assert.Equal(t, tc.consumed, int64(len(tc.data))-r.remaining())
 			if tc.err != nil {
@@ -206,7 +206,7 @@ func TestParseKeyValuePairValueTooLong(t *testing.T) {
 	data = append(data, value...)
 
 	r := newTestBoundedReader(t, data, int64(len(data)))
-	_, err := parseKeyValuePair_v18(r, 0)
+	_, err := parseKeyValuePair_v23(r, 0)
 	assert.ErrorIs(t, err, errKeyValuePairValueTooLong)
 }
 
@@ -217,7 +217,7 @@ func TestParseKeyValuePairsAccumulatesTypes(t *testing.T) {
 		{Type: 77, Bytes: []byte("B")},
 	}
 	buf := varint.Append(nil, uint64(len(pairs)))
-	buf = appendKeyValuePairs_v18(buf, pairs)
+	buf = appendKeyValuePairs_v23(buf, pairs)
 
 	assert.Equal(t, []byte{
 		0x03,       // number of pairs
@@ -227,12 +227,12 @@ func TestParseKeyValuePairsAccumulatesTypes(t *testing.T) {
 	}, buf)
 
 	r := newTestBoundedReader(t, buf, int64(len(buf)))
-	got, err := parseKeyValuePairsCount_v18(r)
+	got, err := parseKeyValuePairsCount_v23(r)
 	require.NoError(t, err)
 	assert.Equal(t, pairs, got)
 }
 
 func TestParseKeyValuePairsRemainingNeedsLength(t *testing.T) {
-	_, err := parseKeyValuePairsRemaining_v18(&unboundedReader{})
+	_, err := parseKeyValuePairsRemaining_v23(&unboundedReader{})
 	assert.ErrorIs(t, err, errNoMessageLength)
 }

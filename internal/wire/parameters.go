@@ -178,16 +178,16 @@ func (p *Parameter) Encoding() ParameterEncoding {
 	return parameterDefinitions[p.Type].encoding
 }
 
-// append_v18 writes the value. An unknown type has no encoding and writes
+// append_v23 writes the value. An unknown type has no encoding and writes
 // nothing.
-func (p *Parameter) append_v18(buf []byte) []byte {
+func (p *Parameter) append_v23(buf []byte) []byte {
 	switch p.Encoding() {
 	case ParameterEncodingUint8:
 		buf = append(buf, p.Uint8)
 	case ParameterEncodingVarint:
 		buf = varint.Append(buf, p.Varint)
 	case ParameterEncodingLocation:
-		buf = p.Location.append_v18(buf)
+		buf = p.Location.append_v23(buf)
 	case ParameterEncodingBytes:
 		buf = varint.Append(buf, uint64(len(p.Bytes)))
 		buf = append(buf, p.Bytes...)
@@ -201,7 +201,7 @@ func (p *Parameter) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (p *Parameter) parse_v18(r messageReader) error {
+func (p *Parameter) parse_v23(r messageReader) error {
 	var err error
 	switch p.Encoding() {
 	case ParameterEncodingUint8:
@@ -211,7 +211,7 @@ func (p *Parameter) parse_v18(r messageReader) error {
 		p.Varint, err = varint.Read(r)
 		return err
 	case ParameterEncodingLocation:
-		return p.Location.parse_v18(r)
+		return p.Location.parse_v23(r)
 	case ParameterEncodingBytes:
 		n, err := varint.Read(r)
 		if err != nil {
@@ -251,10 +251,10 @@ func compareParameters(a, b Parameter) int {
 	return 0
 }
 
-// appendParameters_v18 writes a count prefixed parameter list, encoding each
+// appendParameters_v23 writes a count prefixed parameter list, encoding each
 // type as a delta from the previous one. The parameters are sorted by type
 // first, because a delta encoding cannot express a decreasing sequence.
-func appendParameters_v18(buf []byte, params []Parameter) []byte {
+func appendParameters_v23(buf []byte, params []Parameter) []byte {
 	if !slices.IsSortedFunc(params, compareParameters) {
 		params = slices.Clone(params)
 		slices.SortStableFunc(params, compareParameters)
@@ -263,13 +263,13 @@ func appendParameters_v18(buf []byte, params []Parameter) []byte {
 	prev := uint64(0)
 	for i := range params {
 		buf = varint.Append(buf, params[i].Type-prev)
-		buf = params[i].append_v18(buf)
+		buf = params[i].append_v23(buf)
 		prev = params[i].Type
 	}
 	return buf
 }
 
-func parseParameters_v18(r messageReader) ([]Parameter, error) {
+func parseParameters_v23(r messageReader) ([]Parameter, error) {
 	count, err := varint.Read(r)
 	if err != nil {
 		return nil, err
@@ -285,7 +285,7 @@ func parseParameters_v18(r messageReader) ([]Parameter, error) {
 			return nil, ErrParameterTypeOverflow
 		}
 		p := Parameter{Type: prev + delta}
-		if err := p.parse_v18(r); err != nil {
+		if err := p.parse_v23(r); err != nil {
 			return nil, err
 		}
 		prev = p.Type

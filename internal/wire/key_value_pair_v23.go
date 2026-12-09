@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *KeyValuePair) append_v18(buf []byte) []byte {
+func (m *KeyValuePair) append_v23(buf []byte) []byte {
 	if m.hasBytes() {
 		buf = varint.Append(buf, uint64(len(m.Bytes)))
 		buf = append(buf, m.Bytes...)
@@ -15,7 +15,7 @@ func (m *KeyValuePair) append_v18(buf []byte) []byte {
 	return buf
 }
 
-func (m *KeyValuePair) parse_v18(r messageReader) error {
+func (m *KeyValuePair) parse_v23(r messageReader) error {
 	var err error
 
 	if m.hasBytes() {

@@ -256,7 +256,7 @@ func TestReadObjectAfterClose(t *testing.T) {
 
 func readRequestError(t *testing.T, stream *capturingStream) *wire.RequestError {
 	t.Helper()
-	parser, err := wire.NewParser(bytes.NewReader(stream.written()), 18, wire.StreamTypeRequest)
+	parser, err := wire.NewParser(bytes.NewReader(stream.written()), 23, wire.StreamTypeRequest)
 	require.NoError(t, err)
 	msg, err := parser.Read()
 	require.NoError(t, err)

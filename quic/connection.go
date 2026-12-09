@@ -49,7 +49,7 @@ func (p Perspective) String() string {
 type ApplicationProtocol string
 
 const (
-	MOQT18 ApplicationProtocol = "moqt-18"
+	MOQT23 ApplicationProtocol = "moqt-23"
 )
 
 func (ap ApplicationProtocol) String() string {
@@ -58,8 +58,8 @@ func (ap ApplicationProtocol) String() string {
 
 func (ap ApplicationProtocol) VersionNumber() uint64 {
 	switch ap {
-	case MOQT18:
-		return 18
+	case MOQT23:
+		return 23
 	default:
 		return 0
 	}
