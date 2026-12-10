@@ -1,7 +1,6 @@
 package wire
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -45,14 +44,7 @@ const (
 	FetchEndOfGone        uint64 = 0x40c
 )
 
-// Errors of the fetch stream object encoding. They map to MALFORMED_OBJECT
-// and DELTA_ENCODING_OVERFLOW session termination codes.
-var (
-	errInvalidSerializationFlags = fmt.Errorf("invalid fetch object serialization flags: %w", ErrMalformedObject)
-
-	ErrMalformedObject       = errors.New("malformed fetch object")
-	ErrDeltaEncodingOverflow = errors.New("delta encoding overflow")
-)
+var errInvalidSerializationFlags = fmt.Errorf("invalid fetch object serialization flags: %w", ErrMalformedObject)
 
 // wiregen:skip
 type FetchObject struct {

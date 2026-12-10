@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"testing"
 	"time"
 
 	"github.com/mengelbart/moqtransport/internal/wire"
 	"github.com/mengelbart/moqtransport/quic"
+	"github.com/mengelbart/moqtransport/varint"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
@@ -107,10 +109,15 @@ func subscribeBound(t *testing.T, session *Session, conn *testConnection, trackA
 
 func requireProtocolViolation(t *testing.T, session *Session) {
 	t.Helper()
+	requireSessionError(t, session, ErrorCodeProtocolViolation)
+}
+
+func requireSessionError(t *testing.T, session *Session, code ErrorCode) {
+	t.Helper()
 	require.Eventually(t, func() bool {
 		return sessionCloseError(session) != nil
 	}, time.Second, time.Millisecond)
-	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(ErrorCodeProtocolViolation)})
+	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(code)})
 }
 
 func encodeDatagram(trackAlias, groupID, objectID uint64, payload string) []byte {
@@ -315,7 +322,7 @@ func TestSubgroupUnknownObjectStatus(t *testing.T) {
 		&wire.SubgroupObject{ObjectStatus: 0x1},
 	))
 
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeInvalidObjectStatus)
 	goleak.VerifyNone(t)
 }
 
@@ -335,7 +342,7 @@ func TestSubgroupPropertiesOnStatusObject(t *testing.T) {
 		},
 	))
 
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeInvalidObjectStatus)
 	goleak.VerifyNone(t)
 }
 
@@ -402,7 +409,7 @@ func TestDatagramPropertiesOnStatusObject(t *testing.T) {
 	msg.SetStatus(true)
 	conn.sendDatagram(msg.AppendDatagram(nil))
 
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeInvalidObjectStatus)
 	goleak.VerifyNone(t)
 }
 
@@ -842,6 +849,80 @@ func TestIncomingSubscribeRequestCloseFinishesStream(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("request stream not closed")
 	}
+
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestSubgroupObjectIDOverflow(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+
+	request := subscribeBound(t, session, conn, 17)
+
+	conn.acceptUniStream(encodeSubgroupStream(t, wire.NewSubgroupHeader(17, 3, 5, 0),
+		&wire.SubgroupObject{ObjectIDDelta: math.MaxUint64 - 1, PayloadLength: 1, Payload: []byte("a")},
+		&wire.SubgroupObject{ObjectIDDelta: 1, PayloadLength: 1, Payload: []byte("b")},
+	))
+	o := readObject(t, request)
+	assert.Equal(t, uint64(math.MaxUint64-1), o.ObjectID)
+	require.NoError(t, o.Close())
+
+	requireSessionError(t, session, ErrorCodeDeltaEncodingOverflow)
+	goleak.VerifyNone(t)
+}
+
+func TestInvalidSubgroupHeader(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+
+	// SUBGROUP_ID_MODE 0b11 is reserved.
+	conn.acceptUniStream([]byte{0x16, 0x11, 0x03})
+
+	requireSessionError(t, session, ErrorCodeInvalidStreamHeader)
+	goleak.VerifyNone(t)
+}
+
+func TestInvalidDatagramType(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+
+	// Bit 4 is reserved.
+	conn.sendDatagram([]byte{0x10, 0x11, 0x03, 0x00, 0x00})
+
+	requireSessionError(t, session, ErrorCodeInvalidStreamHeader)
+	goleak.VerifyNone(t)
+}
+
+func TestDatagramEmptyProperties(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+
+	// PROPERTIES bit set with a properties length of 0.
+	conn.sendDatagram([]byte{0x01, 0x11, 0x03, 0x00, 0x00, 0x00})
+
+	requireSessionError(t, session, ErrorCodeMalformedObject)
+	goleak.VerifyNone(t)
+}
+
+func TestPaddingDatagramDiscarded(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+
+	request := subscribeBound(t, session, conn, 17)
+
+	padding := varint.Append(nil, uint64(wire.ControlMessageTypePaddingDatagram))
+	conn.sendDatagram(append(padding, 0, 0, 0))
+	conn.sendDatagram(encodeDatagram(17, 3, 4, "hello"))
+
+	o := readObject(t, request)
+	assert.Equal(t, uint64(4), o.ObjectID)
+	assert.Nil(t, sessionCloseError(session))
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
