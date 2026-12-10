@@ -21,7 +21,9 @@ func TestValidateSetupOptions(t *testing.T) {
 				{Type: SetupOptionTypeAuthorizationToken, Bytes: []byte("b")},
 				{Type: SetupOptionTypeMaxAuthTokenCacheSize, Varint: 1024},
 				{Type: SetupOptionTypeAuthority, Bytes: []byte("example.com")},
+				{Type: SetupOptionTypeMaxFilterRanges, Varint: 3},
 				{Type: SetupOptionTypeMoqtImplementation, Bytes: []byte("moqtransport")},
+				{Type: SetupOptionTypeMaxRequestUpdates, Varint: 4},
 				MaxControlMessageSizeOption(65535),
 			},
 		},
@@ -51,6 +53,17 @@ func TestValidateSetupOptions(t *testing.T) {
 			}
 			assert.ErrorIs(t, err, tc.err)
 		})
+	}
+}
+
+func TestNewSetupOptionsRejectDuplicates(t *testing.T) {
+	for _, typ := range []uint64{
+		SetupOptionTypeMaxFilterRanges,
+		SetupOptionTypeMaxRequestUpdates,
+		SetupOptionTypeMaxControlMessageSize,
+	} {
+		err := ValidateSetupOptions([]KeyValuePair{{Type: typ}, {Type: typ}})
+		assert.ErrorIs(t, err, ErrDuplicateOption)
 	}
 }
 

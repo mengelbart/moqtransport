@@ -200,6 +200,19 @@ func TestSetupOptionsBytes(t *testing.T) {
 	assert.Equal(t, msg, got)
 }
 
+func TestDraft23SetupLimitOptionsBytes(t *testing.T) {
+	msg := &Setup{Options: []KeyValuePair{
+		{Type: SetupOptionTypeMaxFilterRanges, Varint: 64},
+		{Type: SetupOptionTypeMaxRequestUpdates, Varint: 300},
+		MaxControlMessageSizeOption(65535),
+	}}
+	want := []byte{0x06, 0x40, 0x02, 0x81, 0x2c, 0x01, 0x03, 0xc0, 0xff, 0xff}
+	assert.Equal(t, want, msg.append_v23(nil))
+	got, err := mustParser(t, bytes.NewReader(encode(t, msg)), 23, StreamTypeControl).Read()
+	require.NoError(t, err)
+	assert.Equal(t, msg, got)
+}
+
 func TestParameterListBytes(t *testing.T) {
 	msg := &RequestUpdate{RequestID: 7, Parameters: []Parameter{
 		{Type: ParameterTypeSubscriberPriority, Uint8: 200},

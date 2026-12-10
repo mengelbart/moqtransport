@@ -148,6 +148,18 @@ func WithOptionalDatagrams() Option {
 	}
 }
 
+// PeerSetupOptions contains the limits advertised by the peer in SETUP.
+type PeerSetupOptions struct {
+	// MaxFilterRanges is the maximum number of filter ranges per request;
+	// zero means no Range filters may be sent to the peer.
+	MaxFilterRanges uint64
+	// MaxRequestUpdates is the maximum number of outstanding updates per
+	// request stream; zero means unlimited.
+	MaxRequestUpdates uint64
+	// MaxControlMessageSize is the maximum control message body size in bytes.
+	MaxControlMessageSize uint64
+}
+
 // A Session is an endpoint of a MoQ Session session.
 type Session struct {
 	logger *slog.Logger
@@ -172,6 +184,7 @@ type Session struct {
 	remoteControlStream *remoteControlStream
 	localControlStream  *localControlStream
 	remotePath          string
+	peerSetupOptions    PeerSetupOptions
 
 	handler Handler
 
@@ -224,6 +237,7 @@ func NewSession(conn quic.Connection, path string, options ...Option) (*Session,
 		subscribeBufferSize:        defaultSubscribeBufferSize,
 		publishDoneTimeout:         defaultPublishDoneTimeout,
 		localMaxControlMessageSize: wire.DefaultMaxControlMessageSize,
+		peerSetupOptions:           PeerSetupOptions{MaxControlMessageSize: wire.DefaultMaxControlMessageSize},
 	}
 	s.peerMaxControlMessageSize.Store(wire.DefaultMaxControlMessageSize)
 
@@ -533,9 +547,13 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 			s.closeWithError(&SessionError{Code: uint64(code), Reason: err.Error(), Remote: false})
 			return
 		}
-		s.peerMaxControlMessageSize.Store(peerMaxCtrlSize)
 		rcs := newRemoteControlStream(m, parser, s)
-		if !s.setRemoteControlStream(rcs, path) {
+		options := PeerSetupOptions{
+			MaxFilterRanges:       wire.VarintSetupOption(m.Options, wire.SetupOptionTypeMaxFilterRanges, 0),
+			MaxRequestUpdates:     wire.VarintSetupOption(m.Options, wire.SetupOptionTypeMaxRequestUpdates, 0),
+			MaxControlMessageSize: peerMaxCtrlSize,
+		}
+		if !s.setRemoteControlStream(rcs, path, options) {
 			s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: "duplicate control stream", Remote: false})
 			return
 		}
@@ -564,7 +582,7 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 	}
 }
 
-func (s *Session) setRemoteControlStream(rcs *remoteControlStream, path string) bool {
+func (s *Session) setRemoteControlStream(rcs *remoteControlStream, path string, options PeerSetupOptions) bool {
 	s.controlStreamLock.Lock()
 	defer s.controlStreamLock.Unlock()
 	if s.remoteControlStream != nil {
@@ -572,7 +590,17 @@ func (s *Session) setRemoteControlStream(rcs *remoteControlStream, path string) 
 	}
 	s.remoteControlStream = rcs
 	s.remotePath = path
+	s.peerSetupOptions = options
+	s.peerMaxControlMessageSize.Store(options.MaxControlMessageSize)
 	return true
+}
+
+// PeerSetupOptions returns the peer's limits and whether its SETUP has been
+// received. Before SETUP, the limits contain the protocol defaults.
+func (s *Session) PeerSetupOptions() (PeerSetupOptions, bool) {
+	s.controlStreamLock.Lock()
+	defer s.controlStreamLock.Unlock()
+	return s.peerSetupOptions, s.remoteControlStream != nil
 }
 
 // Path returns the path the peer sent in its SETUP message. It is only
