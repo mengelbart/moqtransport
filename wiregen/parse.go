@@ -49,6 +49,22 @@ var parserTemplates = map[string]*template.Template{
 	m.{{ .Field }} = string({{ .Field }}Bytes)
 `)),
 
+	"reason_phrase": template.Must(template.New("reason_phrase_parse").Parse(`	var {{ .Field }}Length uint64
+	{{ .Field }}Length, err = varint.Read(r)
+	if err != nil {
+		return err
+	}
+	if {{ .Field }}Length > maxReasonPhraseLength {
+		return ErrFieldLengthExceeded
+	}
+	var {{ .Field }}Bytes []byte
+	{{ .Field }}Bytes, err = readBytes(r, {{ .Field }}Length)
+	if err != nil {
+		return err
+	}
+	m.{{ .Field }} = string({{ .Field }}Bytes)
+`)),
+
 	"remaining_bytes": template.Must(template.New("remaining_bytes_parse").Parse(`	m.{{ .Field }}, err = readRemaining(r)
 	if err != nil {
 		return err

@@ -81,6 +81,16 @@ func (a *Appender) WriteObjectHeader(msg ControlMessage) error {
 }
 
 func (a *Appender) writeControlMessage(buf []byte, msg ControlMessage) error {
+	var reason string
+	switch m := msg.(type) {
+	case *RequestError:
+		reason = m.ErrorReason
+	case *PublishDone:
+		reason = m.ErrorReason
+	}
+	if len(reason) > maxReasonPhraseLength {
+		return fmt.Errorf("%w: reason phrase length %d > %d", ErrFieldLengthExceeded, len(reason), maxReasonPhraseLength)
+	}
 	body, err := a.serializeMessage(buf, msg)
 	if err != nil {
 		return err

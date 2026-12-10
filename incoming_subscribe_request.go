@@ -83,7 +83,7 @@ func (r *IncomingSubscribeRequest) readMessages() {
 		switch msg := msg.(type) {
 		case *wire.RequestUpdate:
 			// TODO
-		case *wire.GoAwayReq:
+		case *wire.GoAway:
 			if r.goAwayReceived {
 				r.session.closeWithError(&SessionError{
 					Code:   uint64(ErrorCodeProtocolViolation),
@@ -242,11 +242,11 @@ func (r *IncomingSubscribeRequest) Redirect(uri string, namespace [][]byte, name
 	}
 	r.sendRequestError(&wire.RequestError{
 		ErrorCode: uint64(RequestErrorCodeRedirect),
-		Redirect: wire.Redirect{
+		Details: []wire.KeyValuePair{wire.RedirectDetail(wire.Redirect{
 			ConnectURI:     uri,
 			TrackNamespace: namespace,
 			TrackName:      name,
-		},
+		})},
 	})
 	return nil
 }
@@ -274,7 +274,7 @@ func (r *IncomingSubscribeRequest) GoAway(uri string, timeout time.Duration) err
 	r.lock.Unlock()
 
 	r.logger.Debug("sending GOAWAY on request stream", "uri", uri, "timeout", timeout)
-	err := r.stream.Write(&wire.GoAwayReq{
+	err := r.stream.Write(&wire.GoAway{
 		NewSessionURI: uri,
 		Timeout:       uint64(timeout.Milliseconds()),
 	})
@@ -290,6 +290,7 @@ func (r *IncomingSubscribeRequest) sendRequestError(msg *wire.RequestError) {
 	r.lock.Unlock()
 	defer r.cancel(errSubscriptionClosed)
 	if err := r.stream.Write(msg); err != nil {
+		r.logger.Error("failed to send request error", "error", err)
 		r.stream.cancel(StreamResetErrorCodeCancelled)
 		return
 	}

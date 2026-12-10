@@ -198,7 +198,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 			if err := r.session.goTracked(r.awaitTeardown); err != nil {
 				return
 			}
-		case *wire.GoAwayReq:
+		case *wire.GoAway:
 			if r.goAwayReceived {
 				r.session.closeWithError(&SessionError{
 					Code:   uint64(ErrorCodeProtocolViolation),
@@ -409,7 +409,7 @@ func (r *OutgoingSubscribeRequest) GoAway(uri string, timeout time.Duration) err
 		return ErrGoAwaySent
 	}
 	r.logger.Debug("sending GOAWAY on request stream", "uri", uri, "timeout", timeout)
-	return r.stream.Write(&wire.GoAwayReq{
+	return r.stream.Write(&wire.GoAway{
 		NewSessionURI: uri,
 		Timeout:       uint64(timeout.Milliseconds()),
 	})

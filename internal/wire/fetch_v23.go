@@ -6,30 +6,13 @@ import "github.com/mengelbart/moqtransport/varint"
 
 func (m *Fetch) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.RequestID))
-	buf = varint.Append(buf, uint64(m.FetchType))
-	if m.isStandalone() {
-		buf = varint.Append(buf, uint64(len(m.TrackNamespace)))
-		for _, v := range m.TrackNamespace {
-			buf = varint.Append(buf, uint64(len(v)))
-			buf = append(buf, v...)
-		}
+	buf = varint.Append(buf, uint64(len(m.TrackNamespace)))
+	for _, v := range m.TrackNamespace {
+		buf = varint.Append(buf, uint64(len(v)))
+		buf = append(buf, v...)
 	}
-	if m.isStandalone() {
-		buf = varint.Append(buf, uint64(len(m.TrackName)))
-		buf = append(buf, m.TrackName...)
-	}
-	if m.isStandalone() {
-		buf = m.StartLocation.append_v23(buf)
-	}
-	if m.isStandalone() {
-		buf = m.EndLocation.append_v23(buf)
-	}
-	if m.isJoining() {
-		buf = varint.Append(buf, uint64(m.JoiningRequestID))
-	}
-	if m.isJoining() {
-		buf = varint.Append(buf, uint64(m.JoiningStart))
-	}
+	buf = varint.Append(buf, uint64(len(m.TrackName)))
+	buf = append(buf, m.TrackName...)
 	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
@@ -42,72 +25,37 @@ func (m *Fetch) parse_v23(r messageReader) error {
 		return err
 	}
 
-	m.FetchType, err = varint.Read(r)
+	var numTrackNamespace uint64
+	numTrackNamespace, err = varint.Read(r)
 	if err != nil {
 		return err
 	}
 
-	if m.isStandalone() {
-		var numTrackNamespace uint64
-		numTrackNamespace, err = varint.Read(r)
+	m.TrackNamespace = make([][]byte, 0)
+	for range numTrackNamespace {
+		var length uint64
+		length, err = varint.Read(r)
 		if err != nil {
 			return err
 		}
 
-		m.TrackNamespace = make([][]byte, 0)
-		for range numTrackNamespace {
-			var length uint64
-			length, err = varint.Read(r)
-			if err != nil {
-				return err
-			}
-
-			var value []byte
-			value, err = readBytes(r, length)
-			if err != nil {
-				return err
-			}
-			m.TrackNamespace = append(m.TrackNamespace, value)
-		}
-	}
-
-	if m.isStandalone() {
-		var TrackNameLength uint64
-		TrackNameLength, err = varint.Read(r)
+		var value []byte
+		value, err = readBytes(r, length)
 		if err != nil {
 			return err
 		}
-
-		m.TrackName, err = readBytes(r, TrackNameLength)
-		if err != nil {
-			return err
-		}
+		m.TrackNamespace = append(m.TrackNamespace, value)
 	}
 
-	if m.isStandalone() {
-		if err = m.StartLocation.parse_v23(r); err != nil {
-			return err
-		}
+	var TrackNameLength uint64
+	TrackNameLength, err = varint.Read(r)
+	if err != nil {
+		return err
 	}
 
-	if m.isStandalone() {
-		if err = m.EndLocation.parse_v23(r); err != nil {
-			return err
-		}
-	}
-
-	if m.isJoining() {
-		m.JoiningRequestID, err = varint.Read(r)
-		if err != nil {
-			return err
-		}
-	}
-
-	if m.isJoining() {
-		m.JoiningStart, err = varint.Read(r)
-		if err != nil {
-			return err
-		}
+	m.TrackName, err = readBytes(r, TrackNameLength)
+	if err != nil {
+		return err
 	}
 
 	m.Parameters, err = parseParameters_v23(r)

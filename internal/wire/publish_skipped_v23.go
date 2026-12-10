@@ -4,7 +4,7 @@ package wire
 
 import "github.com/mengelbart/moqtransport/varint"
 
-func (m *PublishBlocked) append_v23(buf []byte) []byte {
+func (m *PublishSkipped) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(len(m.TrackNamespaceSuffix)))
 	for _, v := range m.TrackNamespaceSuffix {
 		buf = varint.Append(buf, uint64(len(v)))
@@ -15,7 +15,7 @@ func (m *PublishBlocked) append_v23(buf []byte) []byte {
 	return buf
 }
 
-func (m *PublishBlocked) parse_v23(r messageReader) error {
+func (m *PublishSkipped) parse_v23(r messageReader) error {
 	var err error
 
 	var numTrackNamespaceSuffix uint64

@@ -49,7 +49,7 @@ func (s *remoteControlStream) readMessages() {
 			return
 		}
 		switch msg := msg.(type) {
-		case *wire.GoAwayCtrl:
+		case *wire.GoAway:
 			if s.goAwayReceived {
 				s.s.closeWithError(&SessionError{
 					Code:   uint64(ErrorCodeProtocolViolation),

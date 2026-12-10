@@ -67,14 +67,14 @@ func controlStreamMessages(t *testing.T, conn *testConnection) []wire.ControlMes
 	}
 }
 
-func sentGoAway(t *testing.T, conn *testConnection) *wire.GoAwayCtrl {
+func sentGoAway(t *testing.T, conn *testConnection) *wire.GoAway {
 	t.Helper()
 	msgs := controlStreamMessages(t, conn)
 	require.Len(t, msgs, 2)
 	_, ok := msgs[0].(*wire.Setup)
 	require.True(t, ok, "expected *wire.Setup first, got %T", msgs[0])
-	msg, ok := msgs[1].(*wire.GoAwayCtrl)
-	require.True(t, ok, "expected *wire.GoAwayCtrl, got %T", msgs[1])
+	msg, ok := msgs[1].(*wire.GoAway)
+	require.True(t, ok, "expected *wire.GoAway, got %T", msgs[1])
 	return msg
 }
 
@@ -95,7 +95,7 @@ func TestGoAwayReceived(t *testing.T) {
 	require.NoError(t, err)
 
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{Timeout: 1500, RequestID: 1}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{Timeout: 1500}))
 
 	assert.Equal(t, goAway{"", 1500 * time.Millisecond}, awaitGoAway(t, received))
 	requireSessionOpen(t, session)
@@ -111,7 +111,7 @@ func TestGoAwayWithURIReceivedByClient(t *testing.T) {
 	require.NoError(t, err)
 
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{NewSessionURI: "moqt://new", RequestID: 0}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
 
 	assert.Equal(t, goAway{"moqt://new", 0}, awaitGoAway(t, received))
 	requireSessionOpen(t, session)
@@ -126,7 +126,7 @@ func TestGoAwayWithURIReceivedByServerClosesSession(t *testing.T) {
 	require.NoError(t, err)
 
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{NewSessionURI: "moqt://new", RequestID: 1}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
 
 	requireProtocolViolation(t, session)
 
@@ -141,31 +141,12 @@ func TestDuplicateGoAwayClosesSession(t *testing.T) {
 	require.NoError(t, err)
 
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{RequestID: 1}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
 	awaitGoAway(t, received)
 	requireSessionOpen(t, session)
 
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{RequestID: 1}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
 	requireProtocolViolation(t, session)
-
-	session.CloseWithError(0, "closing")
-	goleak.VerifyNone(t)
-}
-
-func TestGoAwayWrongParityClosesSession(t *testing.T) {
-	conn := newTestConnection(t)
-	session, err := NewSession(conn, "")
-	require.NoError(t, err)
-
-	// conn is PerspectiveServer, so its own request IDs are odd and the
-	// peer must announce an odd request ID.
-	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{RequestID: 2}))
-
-	require.Eventually(t, func() bool {
-		return sessionCloseError(session) != nil
-	}, time.Second, time.Millisecond)
-	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(ErrorCodeInvalidRequestID)})
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -177,9 +158,8 @@ func TestGoAwayURITooLongClosesSession(t *testing.T) {
 	require.NoError(t, err)
 
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayCtrl{
+	reader.feed(encodeControlMessage(t, &wire.GoAway{
 		NewSessionURI: strings.Repeat("a", maxGoAwayURILength+1),
-		RequestID:     0,
 	}))
 
 	requireProtocolViolation(t, session)
@@ -198,8 +178,6 @@ func TestGoAwaySend(t *testing.T) {
 	msg := sentGoAway(t, conn)
 	assert.Equal(t, "moqt://new", msg.NewSessionURI)
 	assert.Equal(t, uint64(2000), msg.Timeout)
-	// No peer request was seen, so the first client request ID is announced.
-	assert.Equal(t, uint64(0), msg.RequestID)
 
 	assert.ErrorIs(t, session.GoAway("", 0), ErrGoAwaySent)
 
@@ -225,7 +203,7 @@ func TestGoAwaySendAfterPeerRequest(t *testing.T) {
 	<-requests
 
 	require.NoError(t, session.GoAway("", 0))
-	assert.Equal(t, uint64(6), sentGoAway(t, conn).RequestID)
+	assert.Equal(t, uint64(0), sentGoAway(t, conn).Timeout)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -342,7 +320,7 @@ func TestRequestGoAwayReceived(t *testing.T) {
 	request, err := awaitSubscribe(t, result)
 	require.NoError(t, err)
 
-	requestStream.feed(encodeControlMessage(t, &wire.GoAwayReq{NewSessionURI: "moqt://new", Timeout: 500}))
+	requestStream.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new", Timeout: 500}))
 	assert.Equal(t, goAway{"moqt://new", 500 * time.Millisecond}, awaitGoAway(t, received))
 
 	// The subscription is unaffected.
@@ -352,7 +330,7 @@ func TestRequestGoAwayReceived(t *testing.T) {
 	assert.Equal(t, "payload", string(readPayload(t, obj)))
 	requireSessionOpen(t, session)
 
-	requestStream.feed(encodeControlMessage(t, &wire.GoAwayReq{}))
+	requestStream.feed(encodeControlMessage(t, &wire.GoAway{}))
 	requireProtocolViolation(t, session)
 
 	session.CloseWithError(0, "closing")
@@ -365,7 +343,7 @@ func TestRequestGoAwayBeforeResponseWithoutHandler(t *testing.T) {
 	require.NoError(t, err)
 
 	result, requestStream := subscribe(t, context.Background(), session, conn)
-	requestStream.feed(encodeControlMessage(t, &wire.GoAwayReq{}))
+	requestStream.feed(encodeControlMessage(t, &wire.GoAway{}))
 	requestStream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
 	_, err = awaitSubscribe(t, result)
 	require.NoError(t, err)
@@ -381,7 +359,7 @@ func TestRequestGoAwayWithURIReceivedByServerClosesSession(t *testing.T) {
 	require.NoError(t, err)
 
 	_, requestStream := subscribe(t, context.Background(), session, conn)
-	requestStream.feed(encodeControlMessage(t, &wire.GoAwayReq{NewSessionURI: "moqt://new"}))
+	requestStream.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
 	requireProtocolViolation(t, session)
 
 	session.CloseWithError(0, "closing")
@@ -439,8 +417,8 @@ func TestIncomingRequestGoAwaySend(t *testing.T) {
 	request := <-requests
 
 	require.NoError(t, request.GoAway("moqt://new", time.Second))
-	msg, ok := requestStreamMessage(t, stream.written()).(*wire.GoAwayReq)
-	require.True(t, ok, "expected *wire.GoAwayReq")
+	msg, ok := requestStreamMessage(t, stream.written()).(*wire.GoAway)
+	require.True(t, ok, "expected *wire.GoAway")
 	assert.Equal(t, "moqt://new", msg.NewSessionURI)
 	assert.Equal(t, uint64(1000), msg.Timeout)
 
@@ -495,8 +473,8 @@ func TestIncomingRequestGoAwayWithoutHandler(t *testing.T) {
 	<-requests
 
 	// The first GOAWAY is consumed, only the second one is a violation.
-	reader.feed(encodeControlMessage(t, &wire.GoAwayReq{Timeout: 10}))
-	reader.feed(encodeControlMessage(t, &wire.GoAwayReq{}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{Timeout: 10}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
 	requireProtocolViolation(t, session)
 	var sessErr *SessionError
 	require.ErrorAs(t, sessionCloseError(session), &sessErr)
@@ -527,11 +505,11 @@ func TestIncomingRequestGoAwayReceived(t *testing.T) {
 		received <- goAway{uri, timeout}
 	})
 
-	reader.feed(encodeControlMessage(t, &wire.GoAwayReq{Timeout: 10}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{Timeout: 10}))
 	assert.Equal(t, goAway{"", 10 * time.Millisecond}, awaitGoAway(t, received))
 	requireSessionOpen(t, session)
 
-	reader.feed(encodeControlMessage(t, &wire.GoAwayReq{}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
 	requireProtocolViolation(t, session)
 	var sessErr *SessionError
 	require.ErrorAs(t, sessionCloseError(session), &sessErr)
