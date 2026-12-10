@@ -78,7 +78,7 @@ func (d *subgroupStream) read(header *wire.SubgroupHeader, parser messageReader)
 		} else {
 			if o.ObjectIDDelta >= math.MaxUint64-lastObjectID {
 				d.session.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
+					Code:   uint64(ErrorCodeDeltaEncodingOverflow),
 					Reason: "object ID out of range",
 				})
 				return

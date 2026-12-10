@@ -13,6 +13,13 @@ import (
 var (
 	ErrLengthMismatch      = errors.New("length mismatch")
 	ErrFieldLengthExceeded = errors.New("field length exceeds maximum")
+
+	// Errors of data streams and datagrams. They map to the
+	// INVALID_STREAM_HEADER, MALFORMED_OBJECT and DELTA_ENCODING_OVERFLOW
+	// session termination codes.
+	ErrInvalidStreamHeader   = errors.New("invalid stream header")
+	ErrMalformedObject       = errors.New("malformed object")
+	ErrDeltaEncodingOverflow = errors.New("delta encoding overflow")
 )
 
 type streamReader interface {
@@ -245,7 +252,7 @@ func (p *Parser) readDataHeader(mt uint64) (ControlMessage, error) {
 			typ: mt,
 		}
 		if !m.validType() {
-			return nil, fmt.Errorf("unknown data stream type: %d", mt)
+			return nil, fmt.Errorf("%w: unknown data stream type: %d", ErrInvalidStreamHeader, mt)
 		}
 		if err := parseMessage(m, p.unbounded, p.version); err != nil {
 			return nil, err

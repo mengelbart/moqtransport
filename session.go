@@ -462,6 +462,10 @@ func (s *Session) readDatagrams() {
 		}
 		msg := new(wire.DatagramObject)
 		if err = msg.Parse(dgram); err != nil {
+			if se, ok := sessionParseError(err); ok {
+				s.closeWithError(se)
+				return
+			}
 			s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("failed to parse datagram: %v", err), Remote: false})
 			return
 		}
@@ -790,13 +794,13 @@ func (s *Session) receiveDatagram(msg *wire.DatagramObject) {
 func validateObjectStatus(status ObjectStatus, properties []wire.KeyValuePair) error {
 	if !status.valid() {
 		return &SessionError{
-			Code:   uint64(ErrorCodeProtocolViolation),
+			Code:   uint64(ErrorCodeInvalidObjectStatus),
 			Reason: fmt.Sprintf("unknown object status: %v", uint64(status)),
 		}
 	}
 	if status != ObjectStatusNormal && len(properties) > 0 {
 		return &SessionError{
-			Code:   uint64(ErrorCodeProtocolViolation),
+			Code:   uint64(ErrorCodeInvalidObjectStatus),
 			Reason: "properties on object with non-normal status",
 		}
 	}

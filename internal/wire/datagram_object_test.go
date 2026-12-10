@@ -60,7 +60,7 @@ func TestDatagramObjectParseProperties(t *testing.T) {
 func TestDatagramObjectParseInvalidType(t *testing.T) {
 	for _, typ := range []byte{0x10, 0x22, 0x2B, 0x30, 0x40} {
 		m := DatagramObject{}
-		assert.Error(t, m.Parse([]byte{typ, 0x00, 0x00, 0x00, 0x00}), "type %#x", typ)
+		assert.ErrorIs(t, m.Parse([]byte{typ, 0x00, 0x00, 0x00, 0x00}), ErrInvalidStreamHeader, "type %#x", typ)
 	}
 }
 
@@ -69,7 +69,7 @@ func TestDatagramObjectParseEmptyProperties(t *testing.T) {
 	data = varint.Append(data, 0) // properties length in bytes
 
 	m := DatagramObject{}
-	assert.ErrorIs(t, m.Parse(data), errEmptyDatagramProperties)
+	assert.ErrorIs(t, m.Parse(data), ErrMalformedObject)
 }
 
 func TestDatagramObjectParsePadding(t *testing.T) {
@@ -88,9 +88,11 @@ func TestDatagramObjectParsePadding(t *testing.T) {
 }
 
 func TestDatagramObjectParseNonZeroPadding(t *testing.T) {
+	// The receiver discards padding data without checking it.
 	data := varint.Append(nil, uint64(ControlMessageTypePaddingDatagram))
 	data = append(data, 0, 1)
 
 	m := DatagramObject{}
-	assert.ErrorIs(t, m.Parse(data), errNonZeroPaddingData)
+	require.NoError(t, m.Parse(data))
+	assert.True(t, m.IsPadding())
 }

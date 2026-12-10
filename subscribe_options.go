@@ -141,6 +141,11 @@ func sessionParseError(err error) (*SessionError, bool) {
 			Code:   uint64(ErrorCodeMalformedMessage),
 			Reason: err.Error(),
 		}, true
+	case errors.Is(err, wire.ErrInvalidStreamHeader):
+		return &SessionError{
+			Code:   uint64(ErrorCodeInvalidStreamHeader),
+			Reason: err.Error(),
+		}, true
 	case errors.Is(err, wire.ErrMalformedObject):
 		return &SessionError{
 			Code:   uint64(ErrorCodeMalformedObject),
