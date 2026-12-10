@@ -465,6 +465,10 @@ func (s *Session) readDatagrams() {
 			s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("failed to parse datagram: %v", err), Remote: false})
 			return
 		}
+		if msg.IsPadding() {
+			s.logger.Debug("discarding padding datagram")
+			continue
+		}
 		s.receiveDatagram(msg)
 	}
 }

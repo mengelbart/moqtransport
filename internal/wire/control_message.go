@@ -33,6 +33,10 @@ const (
 
 	ControlMessageTypeFetchHeader ControlMessageType = 0x5
 	ControlMessageTypePadding     ControlMessageType = 0x132b3e28
+
+	// Padding datagrams share the numbering of the padding streams
+	// (Section 11.5.2). They carry no object.
+	ControlMessageTypePaddingDatagram ControlMessageType = 0x132b3e29
 )
 
 type ControlMessageType uint64

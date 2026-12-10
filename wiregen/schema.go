@@ -16,6 +16,10 @@ import (
 // messageMarker opts a message with no serialized fields into generation.
 const messageMarker = "wiregen:message"
 
+// skipMarker excludes a message from generation, for messages whose wire
+// format cannot be expressed with proto tags and is coded by hand.
+const skipMarker = "wiregen:skip"
+
 // message is one struct the generator emits a codec for.
 type message struct {
 	name   string
@@ -76,11 +80,14 @@ func messages(f *ast.File) ([]message, error) {
 			if !ok {
 				continue
 			}
+			if marked(gd, ts, skipMarker) {
+				continue
+			}
 			fields, err := protoFields(st)
 			if err != nil {
 				return nil, fmt.Errorf("%v: %w", ts.Name.Name, err)
 			}
-			if len(fields) == 0 && !marked(gd, ts) {
+			if len(fields) == 0 && !marked(gd, ts, messageMarker) {
 				continue
 			}
 			msgs = append(msgs, message{
@@ -94,13 +101,13 @@ func messages(f *ast.File) ([]message, error) {
 
 // marked reports whether a type carries the marker comment, either on the type
 // or on a single type declaration wrapping it.
-func marked(gd *ast.GenDecl, ts *ast.TypeSpec) bool {
+func marked(gd *ast.GenDecl, ts *ast.TypeSpec, marker string) bool {
 	for _, doc := range []*ast.CommentGroup{ts.Doc, gd.Doc} {
 		if doc == nil {
 			continue
 		}
 		for _, c := range doc.List {
-			if strings.TrimSpace(strings.TrimPrefix(c.Text, "//")) == messageMarker {
+			if strings.TrimSpace(strings.TrimPrefix(c.Text, "//")) == marker {
 				return true
 			}
 		}

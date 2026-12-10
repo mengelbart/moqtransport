@@ -141,6 +141,16 @@ func sessionParseError(err error) (*SessionError, bool) {
 			Code:   uint64(ErrorCodeMalformedMessage),
 			Reason: err.Error(),
 		}, true
+	case errors.Is(err, wire.ErrMalformedObject):
+		return &SessionError{
+			Code:   uint64(ErrorCodeMalformedObject),
+			Reason: err.Error(),
+		}, true
+	case errors.Is(err, wire.ErrDeltaEncodingOverflow):
+		return &SessionError{
+			Code:   uint64(ErrorCodeDeltaEncodingOverflow),
+			Reason: err.Error(),
+		}, true
 	case isParameterParseError(err):
 		return parameterViolation(err), true
 	default:
