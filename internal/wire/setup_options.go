@@ -12,7 +12,9 @@ const (
 	SetupOptionTypeAuthorizationToken    uint64 = 0x03
 	SetupOptionTypeMaxAuthTokenCacheSize uint64 = 0x04
 	SetupOptionTypeAuthority             uint64 = 0x05
+	SetupOptionTypeMaxFilterRanges       uint64 = 0x06
 	SetupOptionTypeMoqtImplementation    uint64 = 0x07
+	SetupOptionTypeMaxRequestUpdates     uint64 = 0x08
 	SetupOptionTypeMaxControlMessageSize uint64 = 0x09
 )
 
@@ -23,7 +25,9 @@ var setupOptionNames = map[uint64]string{
 	SetupOptionTypeAuthorizationToken:    "AUTHORIZATION_TOKEN",
 	SetupOptionTypeMaxAuthTokenCacheSize: "MAX_AUTH_TOKEN_CACHE_SIZE",
 	SetupOptionTypeAuthority:             "AUTHORITY",
+	SetupOptionTypeMaxFilterRanges:       "MAX_FILTER_RANGES",
 	SetupOptionTypeMoqtImplementation:    "MOQT_IMPLEMENTATION",
+	SetupOptionTypeMaxRequestUpdates:     "MAX_REQUEST_UPDATES",
 	SetupOptionTypeMaxControlMessageSize: "MAX_CONTROL_MESSAGE_SIZE",
 }
 
