@@ -6,6 +6,7 @@ import (
 
 	"github.com/mengelbart/moqtransport/varint"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDatagramObjectParseLargePropertiesLength(t *testing.T) {
@@ -69,4 +70,27 @@ func TestDatagramObjectParseEmptyProperties(t *testing.T) {
 
 	m := DatagramObject{}
 	assert.ErrorIs(t, m.Parse(data), errEmptyDatagramProperties)
+}
+
+func TestDatagramObjectParsePadding(t *testing.T) {
+	// The type is followed by zero or more zero bytes.
+	data := varint.Append(nil, uint64(ControlMessageTypePaddingDatagram))
+	data = append(data, 0, 0, 0)
+
+	m := DatagramObject{}
+	require.NoError(t, m.Parse(data))
+	assert.True(t, m.IsPadding())
+
+	// A padding datagram without any padding data is valid.
+	m = DatagramObject{}
+	require.NoError(t, m.Parse(varint.Append(nil, uint64(ControlMessageTypePaddingDatagram))))
+	assert.True(t, m.IsPadding())
+}
+
+func TestDatagramObjectParseNonZeroPadding(t *testing.T) {
+	data := varint.Append(nil, uint64(ControlMessageTypePaddingDatagram))
+	data = append(data, 0, 1)
+
+	m := DatagramObject{}
+	assert.ErrorIs(t, m.Parse(data), errNonZeroPaddingData)
 }

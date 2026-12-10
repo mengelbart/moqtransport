@@ -92,6 +92,25 @@ func NewParser(r io.Reader, version uint64, streamType StreamType, opts ...Parse
 	return p, nil
 }
 
+// SetFetchGroupOrder sets the group order of the FETCH a fetch stream
+// answers, which decides the direction of the group ID deltas (Section
+// 11.4.1.1). It must be called after the FETCH_HEADER and before the first
+// object is read. The default is GroupOrderAscending.
+func (p *Parser) SetFetchGroupOrder(order uint8) error {
+	if order != GroupOrderAscending && order != GroupOrderDescending {
+		return fmt.Errorf("invalid fetch group order: %d", order)
+	}
+	fp, ok := p.objects.(*fetchObjectParser)
+	if !ok {
+		return errors.New("group order set on a parser that is not reading a fetch stream")
+	}
+	if !fp.state.first {
+		return errors.New("group order set after the first fetch object")
+	}
+	fp.state.groupOrder = order
+	return nil
+}
+
 func (p *Parser) Read() (ControlMessage, error) {
 	if p.closed != nil {
 		return nil, p.closed
@@ -212,6 +231,7 @@ func (p *Parser) readDataHeader(mt uint64) (ControlMessage, error) {
 			reader:  p.unbounded,
 			payload: p.payload,
 			version: p.version,
+			state:   newFetchState(GroupOrderAscending),
 		}
 		return m, nil
 
@@ -268,6 +288,7 @@ type fetchObjectParser struct {
 	reader  messageReader
 	payload *payloadReader
 	version uint64
+	state   *fetchState
 }
 
 func (p *fetchObjectParser) parse() (ControlMessage, error) {
@@ -279,6 +300,9 @@ func (p *fetchObjectParser) parse() (ControlMessage, error) {
 		flags: flags,
 	}
 	if err := parseMessage(o, p.reader, p.version); err != nil {
+		return nil, err
+	}
+	if err := p.state.decodeObject(o); err != nil {
 		return nil, err
 	}
 	p.payload.reset(int64(o.PayloadLength))

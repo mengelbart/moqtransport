@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/mengelbart/moqtransport/varint"
 )
@@ -12,10 +13,15 @@ import (
 // must be zero.
 const datagramTypeFormMask uint64 = ^uint64(0b0010_1111)
 
-var errEmptyDatagramProperties = errors.New("datagram has PROPERTIES bit set but no properties")
+var (
+	errEmptyDatagramProperties = errors.New("datagram has PROPERTIES bit set but no properties")
+	errNonZeroPaddingData      = errors.New("padding datagram carries non-zero data")
+)
 
 type DatagramObject struct {
-	typ               uint64
+	typ     uint64
+	padding bool
+
 	TrackAlias        uint64         `proto:"varint"`
 	GroupID           uint64         `proto:"varint"`
 	ObjectID          uint64         `proto:"varint,if=!ZeroObjectID"`
@@ -74,6 +80,12 @@ func (m *DatagramObject) AppendDatagram(buf []byte) []byte {
 	return m.append_v23(buf)
 }
 
+// IsPadding reports whether the datagram is a padding datagram (Section
+// 11.5.2). The receiver discards it.
+func (m *DatagramObject) IsPadding() bool {
+	return m.padding
+}
+
 func (m *DatagramObject) Parse(data []byte) error {
 	br := bytes.NewReader(data)
 
@@ -82,6 +94,10 @@ func (m *DatagramObject) Parse(data []byte) error {
 		return err
 	}
 	m.typ = typ
+	if typ == uint64(ControlMessageTypePaddingDatagram) {
+		m.padding = true
+		return m.parsePaddingData(br)
+	}
 	if !m.validType() {
 		return fmt.Errorf("invalid datagram type: %d", typ)
 	}
@@ -104,4 +120,21 @@ func (m *DatagramObject) validType() bool {
 		return false
 	}
 	return !m.Status() || !m.EndOfGroup()
+}
+
+// parsePaddingData consumes the rest of the datagram. All padding data
+// after the type must be zero.
+func (m *DatagramObject) parsePaddingData(br *bytes.Reader) error {
+	for {
+		b, err := br.ReadByte()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if b != 0 {
+			return errNonZeroPaddingData
+		}
+	}
 }
