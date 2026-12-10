@@ -5,12 +5,11 @@ const (
 	ControlMessageTypeSubscribe   ControlMessageType = 0x3
 	ControlMessageTypeSubscribeOk ControlMessageType = 0x4
 
-	ControlMessageTypePublish     ControlMessageType = 0x1d
-	ControlMessageTypePublishOk   ControlMessageType = 0x1e
-	ControlMessageTypePublishDone ControlMessageType = 0xb
+	ControlMessageTypePublish            ControlMessageType = 0x1d
+	ControlMessageTypePublishDone        ControlMessageType = 0xb
+	ControlMessageTypePublishStateNotify ControlMessageType = 0x22
 
-	ControlMessageTypeFetch   ControlMessageType = 0x16
-	ControlMessageTypeFetchOk ControlMessageType = 0x18
+	ControlMessageTypeFetch ControlMessageType = 0x16
 
 	ControlMessageTypeTrackStatus ControlMessageType = 0xd
 
@@ -21,7 +20,7 @@ const (
 	ControlMessageTypeNamespace     ControlMessageType = 0x8
 	ControlMessageTypeNamespaceDone ControlMessageType = 0xe
 
-	ControlMessageTypePublishBlocked ControlMessageType = 0xf
+	ControlMessageTypePublishSkipped ControlMessageType = 0xf
 
 	ControlMessageTypeRequestUpdate ControlMessageType = 0x2
 	ControlMessageTypeRequestOk     ControlMessageType = 0x7

@@ -10,6 +10,7 @@ func (m *Namespace) append_v23(buf []byte) []byte {
 		buf = varint.Append(buf, uint64(len(v)))
 		buf = append(buf, v...)
 	}
+	buf = appendParameters_v23(buf, m.Parameters)
 	return buf
 }
 
@@ -36,6 +37,11 @@ func (m *Namespace) parse_v23(r messageReader) error {
 			return err
 		}
 		m.TrackNamespaceSuffix = append(m.TrackNamespaceSuffix, value)
+	}
+
+	m.Parameters, err = parseParameters_v23(r)
+	if err != nil {
+		return err
 	}
 
 	return nil

@@ -330,25 +330,44 @@ func (s *Session) requestErrorFromWire(msg *wire.RequestError, namespaceScoped b
 		Reason:        msg.ErrorReason,
 		RetryInterval: msg.RetryInterval,
 	}
+	var redirect *wire.Redirect
+	for _, detail := range msg.Details {
+		switch {
+		case detail.Type == wire.RequestErrorDetailUnsupportedProperty && err.Code == RequestErrorCodeUnsupportedExtension:
+			err.UnsupportedProperties = append(err.UnsupportedProperties, detail.Varint)
+		case detail.Type == wire.RequestErrorDetailRedirect && err.Code == RequestErrorCodeRedirect:
+			if redirect != nil {
+				return nil, &SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: "duplicate redirect detail"}
+			}
+			decoded, parseErr := wire.ParseRedirectDetail(detail)
+			if parseErr != nil {
+				return nil, &SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: parseErr.Error()}
+			}
+			redirect = &decoded
+		}
+	}
 	if err.Code != RequestErrorCodeRedirect {
 		return err, nil
 	}
-	if s.conn.Perspective() == quic.PerspectiveServer && msg.Redirect.ConnectURI != "" {
+	if redirect == nil {
+		return nil, &SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: "missing redirect detail"}
+	}
+	if s.conn.Perspective() == quic.PerspectiveServer && redirect.ConnectURI != "" {
 		return nil, &SessionError{
-			Code:   uint64(ErrorCodeProtocolViolation),
+			Code:   uint64(ErrorCodeRoleViolation),
 			Reason: "redirect with connect URI received by server",
 		}
 	}
-	if namespaceScoped && len(msg.Redirect.TrackName) > 0 {
+	if namespaceScoped && len(redirect.TrackName) > 0 {
 		return nil, &SessionError{
-			Code:   uint64(ErrorCodeProtocolViolation),
+			Code:   uint64(ErrorCodeInvalidField),
 			Reason: "redirect with track name for namespace request",
 		}
 	}
 	err.Redirect = &Redirect{
-		ConnectURI: msg.Redirect.ConnectURI,
-		Namespace:  msg.Redirect.TrackNamespace,
-		Name:       msg.Redirect.TrackName,
+		ConnectURI: redirect.ConnectURI,
+		Namespace:  redirect.TrackNamespace,
+		Name:       redirect.TrackName,
 	}
 	return err, nil
 }
@@ -600,10 +619,6 @@ func requestIDOfMessage(msg wire.ControlMessage) (uint64, bool) {
 		return m.RequestID, true
 	}
 	return 0, false
-}
-
-func (s *Session) localRequestIDParity() uint64 {
-	return uint64(s.conn.Perspective()) % 2
 }
 
 func (s *Session) peerRequestIDParity() uint64 {
@@ -899,15 +914,9 @@ func (s *Session) validateGoAwayURI(uri string) *SessionError {
 
 // onGoAway validates a GOAWAY received on the control stream and hands it to
 // the handler. A non-nil result is the error the session must be closed with.
-func (s *Session) onGoAway(msg *wire.GoAwayCtrl) *SessionError {
+func (s *Session) onGoAway(msg *wire.GoAway) *SessionError {
 	if err := s.validateGoAwayURI(msg.NewSessionURI); err != nil {
 		return err
-	}
-	if msg.RequestID%2 != s.localRequestIDParity() {
-		return &SessionError{
-			Code:   uint64(ErrorCodeInvalidRequestID),
-			Reason: "invalid GOAWAY request ID parity",
-		}
 	}
 	if s.handler != nil {
 		s.handler.HandleGoAway(msg.NewSessionURI, time.Duration(msg.Timeout)*time.Millisecond)
@@ -936,18 +945,10 @@ func (s *Session) GoAway(uri string, timeout time.Duration) error {
 	if !s.goAwaySent.CompareAndSwap(false, true) {
 		return ErrGoAwaySent
 	}
-	s.peerRequestIDsLock.Lock()
-	requestID := s.peerRequestIDParity()
-	if len(s.peerRequestIDs) > 0 {
-		requestID = s.largestPeerRequestID + 2
-	}
-	s.peerRequestIDsLock.Unlock()
-
-	s.logger.Debug("sending GOAWAY", "uri", uri, "timeout", timeout, "requestID", requestID)
-	err := s.localControlStream.write(s.ctx, &wire.GoAwayCtrl{
+	s.logger.Debug("sending GOAWAY", "uri", uri, "timeout", timeout)
+	err := s.localControlStream.write(s.ctx, &wire.GoAway{
 		NewSessionURI: uri,
 		Timeout:       uint64(timeout.Milliseconds()),
-		RequestID:     requestID,
 	})
 	if err != nil && !errors.Is(err, wire.ErrControlMessageTooLarge) {
 		s.closeOnError(err)

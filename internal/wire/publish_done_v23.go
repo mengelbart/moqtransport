@@ -8,7 +8,7 @@ func (m *PublishDone) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.StatusCode))
 	buf = varint.Append(buf, uint64(m.StreamCount))
 	buf = varint.Append(buf, uint64(len(m.ErrorReason)))
-	buf = append(buf, []byte(m.ErrorReason)...)
+	buf = append(buf, m.ErrorReason...)
 	return buf
 }
 
@@ -30,7 +30,9 @@ func (m *PublishDone) parse_v23(r messageReader) error {
 	if err != nil {
 		return err
 	}
-
+	if ErrorReasonLength > maxReasonPhraseLength {
+		return ErrFieldLengthExceeded
+	}
 	var ErrorReasonBytes []byte
 	ErrorReasonBytes, err = readBytes(r, ErrorReasonLength)
 	if err != nil {

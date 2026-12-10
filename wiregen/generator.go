@@ -107,6 +107,10 @@ var appenderTemplates = map[string]*template.Template{
 	buf = append(buf, []byte(m.{{ .Field }})...)
 `)),
 
+	"reason_phrase": template.Must(template.New("reason_phrase_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
+	buf = append(buf, m.{{ .Field }}...)
+`)),
+
 	"ntlv_bytes": template.Must(template.New("ntlv_bytes_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
 	for _, v := range m.{{ .Field }} {
 		buf = varint.Append(buf, uint64(len(v)))

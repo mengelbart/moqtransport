@@ -12,7 +12,7 @@ import (
 
 var (
 	ErrLengthMismatch      = errors.New("length mismatch")
-	ErrFieldLengthExceeded = errors.New("control message length exceeds maximum")
+	ErrFieldLengthExceeded = errors.New("field length exceeds maximum")
 )
 
 type streamReader interface {
@@ -152,18 +152,15 @@ func (p *Parser) controlMessage(mt uint64) (ControlMessage, error) {
 		case ControlMessageTypeSetup:
 			return &Setup{}, nil
 		case ControlMessageTypeGoAway:
-			return &GoAwayCtrl{}, nil
+			return &GoAway{}, nil
 		}
 	case StreamTypeRequest:
 		switch ControlMessageType(mt) {
 		case ControlMessageTypeGoAway:
-			return &GoAwayReq{}, nil
+			return &GoAway{}, nil
 
 		case ControlMessageTypeFetch:
 			return &Fetch{}, nil
-		case ControlMessageTypeFetchOk:
-			return &FetchOk{}, nil
-
 		case ControlMessageTypeNamespace:
 			return &Namespace{}, nil
 		case ControlMessageTypeNamespaceDone:
@@ -171,15 +168,14 @@ func (p *Parser) controlMessage(mt uint64) (ControlMessage, error) {
 
 		case ControlMessageTypePublish:
 			return &Publish{}, nil
-		case ControlMessageTypePublishBlocked:
-			return &PublishBlocked{}, nil
+		case ControlMessageTypePublishSkipped:
+			return &PublishSkipped{}, nil
+		case ControlMessageTypePublishStateNotify:
+			return &PublishStateNotify{}, nil
 		case ControlMessageTypePublishDone:
 			return &PublishDone{}, nil
 		case ControlMessageTypePublishNamespace:
 			return &PublishNamespace{}, nil
-		case ControlMessageTypePublishOk:
-			return &PublishOk{}, nil
-
 		case ControlMessageTypeRequestError:
 			return &RequestError{}, nil
 		case ControlMessageTypeRequestOk:

@@ -30,6 +30,8 @@ type RequestError struct {
 	Reason        string
 	RetryInterval uint64
 	Redirect      *Redirect
+	// UnsupportedProperties lists unsupported mandatory property types.
+	UnsupportedProperties []uint64
 }
 
 func (e *RequestError) Error() string {

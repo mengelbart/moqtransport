@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/mengelbart/moqtransport/varint"
@@ -41,9 +42,9 @@ func roundTripCases() []struct {
 		msg        ControlMessage
 	}{
 		{"Setup", StreamTypeControl, &Setup{Options: kvps()}},
-		{"GoAwayCtrl", StreamTypeControl, &GoAwayCtrl{NewSessionURI: "moqt://example", Timeout: 17, RequestID: 3}},
+		{"GoAway", StreamTypeControl, &GoAway{NewSessionURI: "moqt://example", Timeout: 17}},
 
-		{"GoAwayReq", StreamTypeRequest, &GoAwayReq{NewSessionURI: "moqt://example", Timeout: 17}},
+		{"GoAway", StreamTypeRequest, &GoAway{NewSessionURI: "moqt://example", Timeout: 17}},
 		{"Subscribe", StreamTypeRequest, &Subscribe{
 			RequestID:      7,
 			TrackNamespace: [][]byte{[]byte("ns"), []byte("sub")},
@@ -59,36 +60,12 @@ func roundTripCases() []struct {
 			Parameters:     params(),
 			Properties:     kvps(),
 		}},
-		{"PublishOk", StreamTypeRequest, &PublishOk{Parameters: params(), Properties: kvps()}},
 		{"PublishDone", StreamTypeRequest, &PublishDone{StatusCode: 2, StreamCount: 11, ErrorReason: "done"}},
-		{"FetchStandalone", StreamTypeRequest, &Fetch{
+		{"Fetch", StreamTypeRequest, &Fetch{
 			RequestID:      7,
-			FetchType:      FetchTypeStandalone,
 			TrackNamespace: [][]byte{[]byte("ns"), []byte("sub")},
 			TrackName:      []byte("track"),
-			StartLocation:  Location{Group: 1, Object: 2},
-			EndLocation:    Location{Group: 3, Object: 4},
 			Parameters:     params(),
-		}},
-		{"FetchRelativeJoining", StreamTypeRequest, &Fetch{
-			RequestID:        7,
-			FetchType:        FetchTypeRelativeJoining,
-			JoiningRequestID: 3,
-			JoiningStart:     2,
-			Parameters:       params(),
-		}},
-		{"FetchAbsoluteJoining", StreamTypeRequest, &Fetch{
-			RequestID:        7,
-			FetchType:        FetchTypeAbsoluteJoining,
-			JoiningRequestID: 3,
-			JoiningStart:     9,
-			Parameters:       params(),
-		}},
-		{"FetchOk", StreamTypeRequest, &FetchOk{
-			EndOfTrack:  true,
-			EndLocation: Location{Group: 4, Object: 5},
-			Parameters:  params(),
-			Properties:  kvps(),
 		}},
 		{"TrackStatus", StreamTypeRequest, &TrackStatus{
 			RequestID:      7,
@@ -111,28 +88,29 @@ func roundTripCases() []struct {
 			TrackNamespacePrefix: [][]byte{[]byte("ns")},
 			Parameters:           params(),
 		}},
-		{"Namespace", StreamTypeRequest, &Namespace{TrackNamespaceSuffix: [][]byte{[]byte("a"), []byte("b")}}},
+		{"Namespace", StreamTypeRequest, &Namespace{TrackNamespaceSuffix: [][]byte{[]byte("a"), []byte("b")}, Parameters: params()}},
 		{"NamespaceDone", StreamTypeRequest, &NamespaceDone{TrackNamespaceSuffix: [][]byte{[]byte("a")}}},
-		{"PublishBlocked", StreamTypeRequest, &PublishBlocked{
+		{"PublishSkipped", StreamTypeRequest, &PublishSkipped{
 			TrackNamespaceSuffix: [][]byte{[]byte("a")},
 			TrackName:            []byte("track"),
 		}},
+		{"PublishStateNotify", StreamTypeRequest, &PublishStateNotify{Parameters: params()}},
 		{"RequestUpdate", StreamTypeRequest, &RequestUpdate{RequestID: 7, Parameters: params()}},
 		{"RequestOk", StreamTypeRequest, &RequestOk{Parameters: params(), Properties: kvps()}},
-		{"RequestError", StreamTypeRequest, &RequestError{ErrorCode: 3, RetryInterval: 8, ErrorReason: "nope"}},
+		{"RequestError", StreamTypeRequest, &RequestError{ErrorCode: 3, RetryInterval: 8, ErrorReason: "nope", Details: []KeyValuePair{}}},
 		{"RequestErrorRedirect", StreamTypeRequest, &RequestError{
-			ErrorCode:     RequestErrorCodeRedirect,
+			ErrorCode:     0x34,
 			RetryInterval: 8,
 			ErrorReason:   "elsewhere",
-			Redirect: Redirect{
+			Details: []KeyValuePair{RedirectDetail(Redirect{
 				ConnectURI:     "moqt://example",
 				TrackNamespace: [][]byte{[]byte("a"), []byte("b")},
 				TrackName:      []byte("track"),
-			},
+			})},
 		}},
 		{"RequestErrorRedirectEmpty", StreamTypeRequest, &RequestError{
-			ErrorCode: RequestErrorCodeRedirect,
-			Redirect:  Redirect{TrackNamespace: [][]byte{}},
+			ErrorCode: 0x34,
+			Details:   []KeyValuePair{RedirectDetail(Redirect{TrackNamespace: [][]byte{}})},
 		}},
 
 		{"FetchHeader", StreamTypeData, &FetchHeader{RequestID: 42}},
@@ -251,6 +229,77 @@ func TestParameterListBytes(t *testing.T) {
 	assert.Equal(t, sorted, got)
 }
 
+func TestDraft23ControlMessageBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  ControlMessage
+		body []byte
+	}{
+		{"GoAway", &GoAway{NewSessionURI: "x", Timeout: 3}, []byte{1, 'x', 3}},
+		{"Fetch", &Fetch{RequestID: 7, TrackNamespace: [][]byte{[]byte("n")}, TrackName: []byte("t"), Parameters: []Parameter{}}, []byte{7, 1, 1, 'n', 1, 't', 0}},
+		{"Namespace", &Namespace{TrackNamespaceSuffix: [][]byte{[]byte("n")}, Parameters: []Parameter{{Type: ParameterTypeExpires, Varint: 4}}}, []byte{1, 1, 'n', 1, 8, 4}},
+		{"PublishSkipped", &PublishSkipped{TrackNamespaceSuffix: [][]byte{[]byte("n")}, TrackName: []byte("t")}, []byte{1, 1, 'n', 1, 't'}},
+		{"PublishStateNotify", &PublishStateNotify{Parameters: []Parameter{{Type: ParameterTypeLargestObject, Location: Location{Group: 3, Object: 4}}}}, []byte{1, 9, 3, 4}},
+		{"RequestError", &RequestError{ErrorCode: 0x34, RetryInterval: 1, ErrorReason: "x", Details: []KeyValuePair{
+			RedirectDetail(Redirect{ConnectURI: "u", TrackNamespace: [][]byte{[]byte("n")}, TrackName: []byte("t")}),
+			{Type: RequestErrorDetailUnsupportedProperty, Varint: 7},
+			{Type: RequestErrorDetailUnsupportedProperty, Varint: 8},
+			{Type: 5, Bytes: []byte("a")},
+			{Type: 5, Bytes: []byte("b")},
+		}}, []byte{0x34, 1, 1, 'x', 1, 7, 1, 'u', 1, 1, 'n', 1, 't', 1, 7, 0, 8, 3, 1, 'a', 0, 1, 'b'}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			encoded := encode(t, tt.msg)
+			expected := varint.Append(nil, uint64(tt.msg.Type()))
+			expected = varint.Append(expected, uint64(len(tt.body)))
+			expected = append(expected, tt.body...)
+			require.Equal(t, expected, encoded)
+			got, err := mustParser(t, bytes.NewReader(expected), 23, StreamTypeRequest).Read()
+			require.NoError(t, err)
+			require.Equal(t, tt.msg, got)
+		})
+	}
+}
+
+func TestReservedControlMessageTypes(t *testing.T) {
+	for _, typ := range []byte{0x18, 0x1e} {
+		_, err := mustParser(t, bytes.NewReader([]byte{typ, 0}), 23, StreamTypeRequest).Read()
+		require.Error(t, err)
+	}
+}
+
+func TestReasonPhraseLength(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		msg  func(string) ControlMessage
+	}{
+		{"RequestError", func(reason string) ControlMessage { return &RequestError{ErrorReason: reason} }},
+		{"PublishDone", func(reason string) ControlMessage { return &PublishDone{ErrorReason: reason} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, length := range []int{1023, 1024, 1025} {
+				msg := tc.msg(strings.Repeat("x", length))
+				body := msg.append_v23(nil)
+				raw := varint.Append(nil, uint64(msg.Type()))
+				raw = varint.Append(raw, uint64(len(body)))
+				raw = append(raw, body...)
+				_, err := mustParser(t, bytes.NewReader(raw), 23, StreamTypeRequest).Read()
+				var output bytes.Buffer
+				writeErr := NewAppender(&output, 23).Write(msg)
+				if length > 1024 {
+					require.ErrorIs(t, err, ErrFieldLengthExceeded)
+					require.ErrorIs(t, writeErr, ErrFieldLengthExceeded)
+					require.Empty(t, output.Bytes())
+				} else {
+					require.NoError(t, err)
+					require.NoError(t, writeErr)
+				}
+			}
+		})
+	}
+}
+
 // TestMessageTruncated cuts every encoding at every prefix. io.EOF means only
 // that no byte of a message was read, so it is expected at offset 0 and nowhere
 // else: once a message has begun, ending early is io.ErrUnexpectedEOF.
@@ -274,7 +323,7 @@ func TestMessageTruncated(t *testing.T) {
 // leftover bytes would otherwise stay in the stream and desync every message
 // after it.
 func TestParseBodyLongerThanMessage(t *testing.T) {
-	msg := &GoAwayReq{NewSessionURI: "moqt://example", Timeout: 17}
+	msg := &GoAway{NewSessionURI: "moqt://example", Timeout: 17}
 	body := msg.append_v23(nil)
 
 	encoded := varint.Append(nil, uint64(msg.Type()))
@@ -284,50 +333,6 @@ func TestParseBodyLongerThanMessage(t *testing.T) {
 
 	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
 	assert.ErrorIs(t, err, ErrLengthMismatch)
-}
-
-func TestParseRequestErrorRedirectWithoutRedirectCode(t *testing.T) {
-	msg := &RequestError{
-		ErrorCode:   RequestErrorCodeRedirect,
-		ErrorReason: "nope",
-		Redirect:    Redirect{ConnectURI: "moqt://example", TrackName: []byte("t")},
-	}
-	body := msg.append_v23(nil)
-	require.Equal(t, byte(RequestErrorCodeRedirect), body[0])
-	body[0] = 0x03
-
-	encoded := varint.Append(nil, uint64(msg.Type()))
-	encoded = varint.Append(encoded, uint64(len(body)))
-	encoded = append(encoded, body...)
-
-	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
-	assert.ErrorIs(t, err, ErrLengthMismatch)
-}
-
-// TestParseFetchUnknownType covers the one conditional whose discriminator is a
-// field of the message rather than a bit of the type varint: an unknown fetch
-// type carries neither structure, and must not be read as if it carried the
-// standalone one.
-func TestParseFetchUnknownType(t *testing.T) {
-	standalone := &Fetch{
-		RequestID:      7,
-		FetchType:      FetchTypeStandalone,
-		TrackNamespace: [][]byte{[]byte("ns")},
-		TrackName:      []byte("track"),
-		StartLocation:  Location{Group: 1, Object: 2},
-		EndLocation:    Location{Group: 3, Object: 4},
-		Parameters:     params(),
-	}
-	encoded := encode(t, standalone)
-
-	// Rewrite the fetch type in place. It is the second varint of the body,
-	// after the one byte request ID.
-	body := len(varint.Append(nil, uint64(standalone.Type()))) + len(varint.Append(nil, uint64(len(standalone.append_v23(nil)))))
-	require.Equal(t, byte(FetchTypeStandalone), encoded[body+1])
-	encoded[body+1] = 0x04
-
-	_, err := mustParser(t, bytes.NewReader(encoded), 23, StreamTypeRequest).Read()
-	assert.Error(t, err)
 }
 
 func TestNewParserRejectsUnknownStreamType(t *testing.T) {
@@ -361,7 +366,7 @@ func TestControlMessageVarintLengthOver65535(t *testing.T) {
 }
 
 func TestAppenderMaxControlMessageSize(t *testing.T) {
-	msg := &GoAwayReq{NewSessionURI: "moqt://example.com/path", Timeout: 10}
+	msg := &GoAway{NewSessionURI: "moqt://example.com/path", Timeout: 10}
 	var buf bytes.Buffer
 	appender := NewAppender(&buf, 23, WithAppenderMaxControlMessageSize(func() uint64 { return 5 }))
 	err := appender.Write(msg)
@@ -370,7 +375,7 @@ func TestAppenderMaxControlMessageSize(t *testing.T) {
 }
 
 func TestParseBodyShorterThanDeclaredLength(t *testing.T) {
-	msg := &GoAwayReq{NewSessionURI: "moqt://example", Timeout: 17}
+	msg := &GoAway{NewSessionURI: "moqt://example", Timeout: 17}
 	body := msg.append_v23(nil)
 	require.Greater(t, len(body), 3)
 

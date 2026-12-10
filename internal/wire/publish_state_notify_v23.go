@@ -2,21 +2,15 @@
 
 package wire
 
-func (m *PublishOk) append_v23(buf []byte) []byte {
+func (m *PublishStateNotify) append_v23(buf []byte) []byte {
 	buf = appendParameters_v23(buf, m.Parameters)
-	buf = appendKeyValuePairs_v23(buf, m.Properties)
 	return buf
 }
 
-func (m *PublishOk) parse_v23(r messageReader) error {
+func (m *PublishStateNotify) parse_v23(r messageReader) error {
 	var err error
 
 	m.Parameters, err = parseParameters_v23(r)
-	if err != nil {
-		return err
-	}
-
-	m.Properties, err = parseKeyValuePairsRemaining_v23(r)
 	if err != nil {
 		return err
 	}

@@ -8,10 +8,8 @@ func (m *RequestError) append_v23(buf []byte) []byte {
 	buf = varint.Append(buf, uint64(m.ErrorCode))
 	buf = varint.Append(buf, uint64(m.RetryInterval))
 	buf = varint.Append(buf, uint64(len(m.ErrorReason)))
-	buf = append(buf, []byte(m.ErrorReason)...)
-	if m.isRedirect() {
-		buf = m.Redirect.append_v23(buf)
-	}
+	buf = append(buf, m.ErrorReason...)
+	buf = appendKeyValuePairs_v23(buf, m.Details)
 	return buf
 }
 
@@ -33,7 +31,9 @@ func (m *RequestError) parse_v23(r messageReader) error {
 	if err != nil {
 		return err
 	}
-
+	if ErrorReasonLength > maxReasonPhraseLength {
+		return ErrFieldLengthExceeded
+	}
 	var ErrorReasonBytes []byte
 	ErrorReasonBytes, err = readBytes(r, ErrorReasonLength)
 	if err != nil {
@@ -41,10 +41,9 @@ func (m *RequestError) parse_v23(r messageReader) error {
 	}
 	m.ErrorReason = string(ErrorReasonBytes)
 
-	if m.isRedirect() {
-		if err = m.Redirect.parse_v23(r); err != nil {
-			return err
-		}
+	m.Details, err = parseKeyValuePairsRemaining_v23(r)
+	if err != nil {
+		return err
 	}
 
 	return nil

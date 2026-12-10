@@ -91,6 +91,42 @@ func TestSessionRejectsOversizedRequestMessage(t *testing.T) {
 	}
 }
 
+func TestSessionRejectsOversizedReasonPhrase(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		typ  wire.ControlMessageType
+	}{
+		{"RequestError", wire.ControlMessageTypeRequestError},
+		{"PublishDone", wire.ControlMessageTypePublishDone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer goleak.VerifyNone(t)
+			conn := newTestConnection(t)
+			session, err := NewSession(conn, "")
+			require.NoError(t, err)
+			defer session.CloseWithError(0, "closing")
+
+			_, stream := subscribe(t, context.Background(), session, conn)
+			// Both messages start with two varints followed by a reason phrase.
+			body := []byte{0, 0}
+			body = varint.Append(body, 1025)
+			body = append(body, bytes.Repeat([]byte("x"), 1025)...)
+			raw := varint.Append(nil, uint64(tc.typ))
+			raw = varint.Append(raw, uint64(len(body)))
+			stream.feed(append(raw, body...))
+
+			select {
+			case <-session.Context().Done():
+				var se *SessionError
+				require.ErrorAs(t, context.Cause(session.Context()), &se)
+				assert.Equal(t, uint64(ErrorCodeFieldLengthExceeded), se.Code)
+			case <-time.After(time.Second):
+				t.Fatal("timeout waiting for session close")
+			}
+		})
+	}
+}
+
 func TestSessionRejectsMalformedMessageLength(t *testing.T) {
 	defer goleak.VerifyNone(t)
 
@@ -102,7 +138,7 @@ func TestSessionRejectsMalformedMessageLength(t *testing.T) {
 	conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
 
 	// Encode a GOAWAY with declared length larger than body + 1 trailing byte.
-	raw := encodeControlMessage(t, &wire.GoAwayReq{NewSessionURI: "", Timeout: 5})
+	raw := encodeControlMessage(t, &wire.GoAway{NewSessionURI: "", Timeout: 5})
 	_, typeLen, err := varint.Parse(raw)
 	require.NoError(t, err)
 	origLen, lenLen, err := varint.Parse(raw[typeLen:])
