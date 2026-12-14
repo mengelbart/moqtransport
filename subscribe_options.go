@@ -138,6 +138,26 @@ func sessionParseError(err error) (*SessionError, bool) {
 			Code:   uint64(ErrorCodeFieldLengthExceeded),
 			Reason: err.Error(),
 		}, true
+	case errors.Is(err, wire.ErrInvalidTrackNamespace):
+		return &SessionError{
+			Code:   uint64(ErrorCodeInvalidTrackNamespace),
+			Reason: err.Error(),
+		}, true
+	case errors.Is(err, wire.ErrEmptyTrackName):
+		return &SessionError{
+			Code:   uint64(ErrorCodeProtocolViolation),
+			Reason: err.Error(),
+		}, true
+	case errors.Is(err, wire.ErrMalformedKeyValue):
+		return &SessionError{
+			Code:   uint64(ErrorCodeMalformedKeyValue),
+			Reason: err.Error(),
+		}, true
+	case errors.Is(err, wire.ErrDuplicateOption):
+		return &SessionError{
+			Code:   uint64(ErrorCodeInvalidParameter),
+			Reason: err.Error(),
+		}, true
 	case errors.Is(err, wire.ErrLengthMismatch):
 		return &SessionError{
 			Code:   uint64(ErrorCodeMalformedMessage),

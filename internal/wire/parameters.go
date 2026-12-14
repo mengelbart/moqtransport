@@ -268,23 +268,8 @@ func (p *Parameter) parse_v23(r messageReader) error {
 		p.Bytes, err = readBytes(r, n)
 		return err
 	case ParameterEncodingNamespace:
-		n, err := varint.Read(r)
-		if err != nil {
-			return err
-		}
-		p.Namespace = make([][]byte, 0, min(n, 32))
-		for range n {
-			l, err := varint.Read(r)
-			if err != nil {
-				return err
-			}
-			v, err := readBytes(r, l)
-			if err != nil {
-				return err
-			}
-			p.Namespace = append(p.Namespace, v)
-		}
-		return nil
+		p.Namespace, err = readTrackNamespace(r)
+		return err
 	case ParameterEncodingLocationFilter:
 		f, err := parseLocationFilter(r)
 		if err != nil {

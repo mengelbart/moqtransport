@@ -23,26 +23,9 @@ func (m *PublishNamespace) parse_v23(r messageReader) error {
 		return err
 	}
 
-	var numTrackNamespace uint64
-	numTrackNamespace, err = varint.Read(r)
+	m.TrackNamespace, err = readTrackNamespace(r)
 	if err != nil {
 		return err
-	}
-
-	m.TrackNamespace = make([][]byte, 0)
-	for range numTrackNamespace {
-		var length uint64
-		length, err = varint.Read(r)
-		if err != nil {
-			return err
-		}
-
-		var value []byte
-		value, err = readBytes(r, length)
-		if err != nil {
-			return err
-		}
-		m.TrackNamespace = append(m.TrackNamespace, value)
 	}
 
 	m.Parameters, err = parseParameters_v23(r)

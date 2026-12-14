@@ -24,6 +24,9 @@ func (m *KeyValuePair) parse_v23(r messageReader) error {
 		if err != nil {
 			return err
 		}
+		if BytesLength > maxKeyValuePairValueLength {
+			return ErrFieldLengthExceeded
+		}
 
 		m.Bytes, err = readBytes(r, BytesLength)
 		if err != nil {

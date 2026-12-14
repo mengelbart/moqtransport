@@ -28,6 +28,11 @@ var parserTemplates = map[string]*template.Template{
 	if err != nil {
 		return err
 	}
+	{{- if .Max }}
+	if {{ .Field }}Length > {{ .Max }} {
+		return ErrFieldLengthExceeded
+	}
+	{{- end }}
 
 	m.{{ .Field }}, err = readBytes(r, {{ .Field }}Length)
 	if err != nil {
@@ -40,6 +45,11 @@ var parserTemplates = map[string]*template.Template{
 	if err != nil {
 		return err
 	}
+	{{- if .Max }}
+	if {{ .Field }}Length > {{ .Max }} {
+		return ErrFieldLengthExceeded
+	}
+	{{- end }}
 
 	var {{ .Field }}Bytes []byte
 	{{ .Field }}Bytes, err = readBytes(r, {{ .Field }}Length)
@@ -71,26 +81,21 @@ var parserTemplates = map[string]*template.Template{
 	}
 `)),
 
-	"ntlv_bytes": template.Must(template.New("ntlv_bytes_parse").Parse(`	var num{{ .Field }} uint64
-	num{{ .Field }}, err = varint.Read(r)
+	"track_namespace": template.Must(template.New("track_namespace_parse").Parse(`	m.{{ .Field }}, err = readTrackNamespace(r)
 	if err != nil {
 		return err
 	}
+`)),
 
-	m.{{ .Field }} = make([][]byte, 0)
-	for range num{{ .Field }} {
-		var length uint64
-		length, err = varint.Read(r)
-		if err != nil {
-			return err
-		}
+	"track_name": template.Must(template.New("track_name_parse").Parse(`	m.{{ .Field }}, err = readTrackName(r, m.{{ .Namespace }}, false)
+	if err != nil {
+		return err
+	}
+`)),
 
-		var value []byte
-		value, err = readBytes(r, length)
-		if err != nil {
-			return err
-		}
-		m.{{ .Field }} = append(m.{{ .Field }}, value)
+	"redirect_track_name": template.Must(template.New("redirect_track_name_parse").Parse(`	m.{{ .Field }}, err = readTrackName(r, m.{{ .Namespace }}, true)
+	if err != nil {
+		return err
 	}
 `)),
 

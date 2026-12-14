@@ -33,11 +33,13 @@ type field struct {
 	kind      string
 	condition string
 	negate    bool
+	max       string
+	namespace string
 }
 
 // parseField reads the proto tag, a wire kind followed by comma separated
-// modifiers. The only modifier is if=Predicate, or if=!Predicate, naming a
-// method on the message.
+// modifiers. Modifiers can specify a predicate, a length limit, or the
+// namespace field paired with a track name.
 func parseField(name, tag, elem string) (field, error) {
 	parts := strings.Split(tag, ",")
 	out := field{
@@ -46,20 +48,28 @@ func parseField(name, tag, elem string) (field, error) {
 		kind: parts[0],
 	}
 	for _, mod := range parts[1:] {
-		condition, ok := strings.CutPrefix(mod, "if=")
-		if !ok {
+		key, value, _ := strings.Cut(mod, "=")
+		switch key {
+		case "if":
+			out.condition, out.negate = strings.CutPrefix(value, "!")
+		case "max":
+			out.max = value
+		case "namespace":
+			out.namespace = value
+		default:
 			return out, unknownProtoModifierErr(mod)
 		}
-		out.condition, out.negate = strings.CutPrefix(condition, "!")
 	}
 	return out, nil
 }
 
 func (f field) data(suffix string) map[string]string {
 	return map[string]string{
-		"Field":  f.name,
-		"Elem":   f.elem,
-		"Suffix": suffix,
+		"Field":     f.name,
+		"Elem":      f.elem,
+		"Suffix":    suffix,
+		"Max":       f.max,
+		"Namespace": f.namespace,
 	}
 }
 
@@ -92,6 +102,10 @@ type generator struct {
 	buf bytes.Buffer
 }
 
+var appendTLVBytes = template.Must(template.New("tlv_bytes_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
+	buf = append(buf, m.{{ .Field }}...)
+`))
+
 var appenderTemplates = map[string]*template.Template{
 	"quicvarint": template.Must(template.New("quicvarint_append").Parse(`	buf = quicvarint.Append(buf, uint64(m.{{ .Field }}))
 `)),
@@ -99,9 +113,9 @@ var appenderTemplates = map[string]*template.Template{
 	"varint": template.Must(template.New("varint_append").Parse(`	buf = varint.Append(buf, uint64(m.{{ .Field }}))
 `)),
 
-	"tlv_bytes": template.Must(template.New("tlv_bytes_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
-	buf = append(buf, m.{{ .Field }}...)
-`)),
+	"tlv_bytes":           appendTLVBytes,
+	"track_name":          appendTLVBytes,
+	"redirect_track_name": appendTLVBytes,
 
 	"tlv_string": template.Must(template.New("tlv_bytes_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
 	buf = append(buf, []byte(m.{{ .Field }})...)
@@ -111,7 +125,7 @@ var appenderTemplates = map[string]*template.Template{
 	buf = append(buf, m.{{ .Field }}...)
 `)),
 
-	"ntlv_bytes": template.Must(template.New("ntlv_bytes_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
+	"track_namespace": template.Must(template.New("track_namespace_append").Parse(`	buf = varint.Append(buf, uint64(len(m.{{ .Field }})))
 	for _, v := range m.{{ .Field }} {
 		buf = varint.Append(buf, uint64(len(v)))
 		buf = append(buf, v...)

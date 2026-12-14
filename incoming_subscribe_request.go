@@ -15,6 +15,7 @@ import (
 
 var (
 	errRedirectURIFromClient   = errors.New("only servers may redirect to another connect URI")
+	errRedirectEmptyName       = errors.New("redirect needs a non-empty track name")
 	errSubscriptionClosed      = errors.New("subscription is closed")
 	errSubscriptionNotAccepted = errors.New("subscription was not accepted")
 	errSubgroupsOpen           = errors.New("subscription has open subgroups")
@@ -237,12 +238,15 @@ func (r *IncomingSubscribeRequest) RejectRetry(code RequestErrorCode, reason str
 }
 
 // Redirect answers the request with REQUEST_ERROR code REDIRECT pointing to
-// another track. An empty uri means the current session, an empty namespace
-// together with an empty name means the original track. Only servers may set
-// uri, a client passing one gets an error and nothing is sent.
+// the track given by namespace and name, which must not be empty. An empty uri
+// means the current session, and only servers may set one. On error, nothing is
+// sent.
 func (r *IncomingSubscribeRequest) Redirect(uri string, namespace [][]byte, name []byte) error {
 	if uri != "" && r.session.conn.Perspective() == quic.PerspectiveClient {
 		return errRedirectURIFromClient
+	}
+	if len(name) == 0 {
+		return errRedirectEmptyName
 	}
 	r.sendRequestError(&wire.RequestError{
 		ErrorCode: uint64(RequestErrorCodeRedirect),

@@ -188,6 +188,22 @@ func TestSessionRejectsInvalidMaxControlMessageSizeInSetup(t *testing.T) {
 	}
 }
 
+func TestSessionRejectsMalformedMaxControlMessageSizeInSetup(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+	defer session.CloseWithError(0, "closing")
+
+	setup := setupWithPath("/path")
+	setup.Options = append(setup.Options, wire.KeyValuePair{
+		Type:  wire.SetupOptionTypeMaxControlMessageSize,
+		Bytes: []byte{0xff},
+	})
+	conn.acceptUniStream(encodeControlMessage(t, setup))
+	requireSessionError(t, session, ErrorCodeMalformedKeyValue)
+}
+
 func TestSessionSenderEnforcesPeerMaxControlMessageSize(t *testing.T) {
 	defer goleak.VerifyNone(t)
 

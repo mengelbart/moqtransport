@@ -120,7 +120,7 @@ func TestMaxControlMessageSizeOption(t *testing.T) {
 				Type:  SetupOptionTypeMaxControlMessageSize,
 				Bytes: raw,
 			}})
-			assert.ErrorIs(t, err, ErrMalformedSetupOption)
+			assert.ErrorIs(t, err, ErrMalformedKeyValue)
 		}
 	})
 }

@@ -37,9 +37,16 @@ var repeatableSetupOptions = map[uint64]bool{
 
 var (
 	ErrDuplicateOption              = errors.New("duplicate option")
-	ErrMalformedSetupOption         = errors.New("malformed setup option")
 	ErrInvalidMaxControlMessageSize = errors.New("max control message size below minimum")
 )
+
+func (m *Setup) validate() error {
+	if err := ValidateSetupOptions(m.Options); err != nil {
+		return err
+	}
+	_, err := decodeMaxControlMessageSize(m.Options)
+	return err
+}
 
 func ValidateSetupOptions(options []KeyValuePair) error {
 	seen := make(map[uint64]struct{}, len(options))
@@ -103,16 +110,24 @@ func MaxControlMessageSizeOption(size uint64) KeyValuePair {
 // ParseMaxControlMessageSize extracts MAX_CONTROL_MESSAGE_SIZE from options,
 // returning DefaultMaxControlMessageSize when absent.
 func ParseMaxControlMessageSize(options []KeyValuePair) (uint64, error) {
+	v, err := decodeMaxControlMessageSize(options)
+	if err != nil {
+		return 0, err
+	}
+	if v < DefaultMaxControlMessageSize {
+		return 0, fmt.Errorf("%w: %d < %d", ErrInvalidMaxControlMessageSize, v, DefaultMaxControlMessageSize)
+	}
+	return v, nil
+}
+
+func decodeMaxControlMessageSize(options []KeyValuePair) (uint64, error) {
 	b, ok := BytesSetupOption(options, SetupOptionTypeMaxControlMessageSize)
 	if !ok {
 		return DefaultMaxControlMessageSize, nil
 	}
 	v, n, err := varint.Parse(b)
 	if err != nil || n != len(b) {
-		return 0, fmt.Errorf("%w: MAX_CONTROL_MESSAGE_SIZE", ErrMalformedSetupOption)
-	}
-	if v < DefaultMaxControlMessageSize {
-		return 0, fmt.Errorf("%w: %d < %d", ErrInvalidMaxControlMessageSize, v, DefaultMaxControlMessageSize)
+		return 0, fmt.Errorf("%w: MAX_CONTROL_MESSAGE_SIZE", ErrMalformedKeyValue)
 	}
 	return v, nil
 }

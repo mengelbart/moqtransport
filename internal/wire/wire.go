@@ -8,8 +8,10 @@ func (m *Setup) Type() ControlMessageType {
 	return ControlMessageTypeSetup
 }
 
+const maxGoAwayURILength = 8192
+
 type GoAway struct {
-	NewSessionURI string `proto:"tlv_string"`
+	NewSessionURI string `proto:"tlv_string,max=maxGoAwayURILength"`
 	Timeout       uint64 `proto:"varint"`
 }
 
@@ -19,8 +21,8 @@ func (m *GoAway) Type() ControlMessageType {
 
 type Subscribe struct {
 	RequestID      uint64      `proto:"varint"`
-	TrackNamespace [][]byte    `proto:"ntlv_bytes"`
-	TrackName      []byte      `proto:"tlv_bytes"`
+	TrackNamespace [][]byte    `proto:"track_namespace"`
+	TrackName      []byte      `proto:"track_name,namespace=TrackNamespace"`
 	Parameters     []Parameter `proto:"param_list"`
 }
 
@@ -40,8 +42,8 @@ func (m *SubscribeOk) Type() ControlMessageType {
 
 type Publish struct {
 	RequestID      uint64         `proto:"varint"`
-	TrackNamespace [][]byte       `proto:"ntlv_bytes"`
-	TrackName      []byte         `proto:"tlv_bytes"`
+	TrackNamespace [][]byte       `proto:"track_namespace"`
+	TrackName      []byte         `proto:"track_name,namespace=TrackNamespace"`
 	TrackAlias     uint64         `proto:"varint"`
 	Parameters     []Parameter    `proto:"param_list"`
 	Properties     []KeyValuePair `proto:"kvp_list_remaining"`
@@ -63,8 +65,8 @@ func (m *PublishDone) Type() ControlMessageType {
 
 type Fetch struct {
 	RequestID      uint64      `proto:"varint"`
-	TrackNamespace [][]byte    `proto:"ntlv_bytes"`
-	TrackName      []byte      `proto:"tlv_bytes"`
+	TrackNamespace [][]byte    `proto:"track_namespace"`
+	TrackName      []byte      `proto:"track_name,namespace=TrackNamespace"`
 	Parameters     []Parameter `proto:"param_list"`
 }
 
@@ -74,8 +76,8 @@ func (m *Fetch) Type() ControlMessageType {
 
 type TrackStatus struct {
 	RequestID      uint64      `proto:"varint"`
-	TrackNamespace [][]byte    `proto:"ntlv_bytes"`
-	TrackName      []byte      `proto:"tlv_bytes"`
+	TrackNamespace [][]byte    `proto:"track_namespace"`
+	TrackName      []byte      `proto:"track_name,namespace=TrackNamespace"`
 	Parameters     []Parameter `proto:"param_list"`
 }
 
@@ -85,7 +87,7 @@ func (m *TrackStatus) Type() ControlMessageType {
 
 type PublishNamespace struct {
 	RequestID      uint64      `proto:"varint"`
-	TrackNamespace [][]byte    `proto:"ntlv_bytes"`
+	TrackNamespace [][]byte    `proto:"track_namespace"`
 	Parameters     []Parameter `proto:"param_list"`
 }
 
@@ -95,7 +97,7 @@ func (m *PublishNamespace) Type() ControlMessageType {
 
 type SubscribeNamespace struct {
 	RequestID            uint64      `proto:"varint"`
-	TrackNamespacePrefix [][]byte    `proto:"ntlv_bytes"`
+	TrackNamespacePrefix [][]byte    `proto:"track_namespace"`
 	Parameters           []Parameter `proto:"param_list"`
 }
 
@@ -105,7 +107,7 @@ func (m *SubscribeNamespace) Type() ControlMessageType {
 
 type SubscribeTracks struct {
 	RequestID            uint64      `proto:"varint"`
-	TrackNamespacePrefix [][]byte    `proto:"ntlv_bytes"`
+	TrackNamespacePrefix [][]byte    `proto:"track_namespace"`
 	Parameters           []Parameter `proto:"param_list"`
 }
 
@@ -114,7 +116,7 @@ func (m *SubscribeTracks) Type() ControlMessageType {
 }
 
 type Namespace struct {
-	TrackNamespaceSuffix [][]byte    `proto:"ntlv_bytes"`
+	TrackNamespaceSuffix [][]byte    `proto:"track_namespace"`
 	Parameters           []Parameter `proto:"param_list"`
 }
 
@@ -123,7 +125,7 @@ func (m *Namespace) Type() ControlMessageType {
 }
 
 type NamespaceDone struct {
-	TrackNamespaceSuffix [][]byte `proto:"ntlv_bytes"`
+	TrackNamespaceSuffix [][]byte `proto:"track_namespace"`
 }
 
 func (m *NamespaceDone) Type() ControlMessageType {
@@ -131,8 +133,8 @@ func (m *NamespaceDone) Type() ControlMessageType {
 }
 
 type PublishSkipped struct {
-	TrackNamespaceSuffix [][]byte `proto:"ntlv_bytes"`
-	TrackName            []byte   `proto:"tlv_bytes"`
+	TrackNamespaceSuffix [][]byte `proto:"track_namespace"`
+	TrackName            []byte   `proto:"track_name,namespace=TrackNamespaceSuffix"`
 }
 
 func (m *PublishSkipped) Type() ControlMessageType {
@@ -172,8 +174,8 @@ const (
 
 type Redirect struct {
 	ConnectURI     string   `proto:"tlv_string"`
-	TrackNamespace [][]byte `proto:"ntlv_bytes"`
-	TrackName      []byte   `proto:"tlv_bytes"`
+	TrackNamespace [][]byte `proto:"track_namespace"`
+	TrackName      []byte   `proto:"redirect_track_name,namespace=TrackNamespace"`
 }
 
 type RequestError struct {
