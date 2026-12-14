@@ -12,26 +12,19 @@ import (
 const maxKeyValuePairValueLength = 1<<16 - 1
 
 var (
+	ErrMalformedKeyValue        = errors.New("malformed key value pair")
 	errKeyValuePairTypeOverflow = errors.New("key value pair type exceeds 2^64-1")
-	errKeyValuePairValueTooLong = errors.New("key value pair value exceeds 2^16-1 bytes")
 )
 
 type KeyValuePair struct {
 	Type   uint64
-	Bytes  []byte `proto:"tlv_bytes,if=hasBytes"`
+	Bytes  []byte `proto:"tlv_bytes,if=hasBytes,max=maxKeyValuePairValueLength"`
 	Varint uint64 `proto:"varint,if=!hasBytes"`
 }
 
 // hasBytes reports whether the pair carries a byte string rather than a varint.
 func (p *KeyValuePair) hasBytes() bool {
 	return p.Type%2 == 1
-}
-
-func (p *KeyValuePair) validate() error {
-	if len(p.Bytes) > maxKeyValuePairValueLength {
-		return errKeyValuePairValueTooLong
-	}
-	return nil
 }
 
 func compareKeyValuePairs(a, b KeyValuePair) int {
@@ -73,7 +66,7 @@ func parseKeyValuePair_v23(r messageReader, prev uint64) (KeyValuePair, error) {
 	if err := p.parse_v23(r); err != nil {
 		return KeyValuePair{}, err
 	}
-	return p, p.validate()
+	return p, nil
 }
 
 // parseKeyValuePairsCount_v23 reads a count prefixed list of pairs.

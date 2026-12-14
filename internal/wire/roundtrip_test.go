@@ -354,11 +354,12 @@ func TestNewParserRejectsUnknownStreamType(t *testing.T) {
 }
 
 func TestControlMessageVarintLengthOver65535(t *testing.T) {
-	msg := &Subscribe{
-		RequestID:      1,
-		TrackNamespace: [][]byte{[]byte("ns")},
-		TrackName:      bytes.Repeat([]byte("a"), 70000),
-		Parameters:     []Parameter{},
+	msg := &RequestOk{
+		Parameters: []Parameter{},
+		Properties: []KeyValuePair{
+			{Type: 0x79, Bytes: bytes.Repeat([]byte("a"), 35000)},
+			{Type: 0x7b, Bytes: bytes.Repeat([]byte("b"), 35000)},
+		},
 	}
 
 	var buf bytes.Buffer
@@ -376,6 +377,23 @@ func TestControlMessageVarintLengthOver65535(t *testing.T) {
 	got, err := pLarge.Read()
 	require.NoError(t, err)
 	assert.Equal(t, msg, got)
+}
+
+func TestParseGoAwayURILength(t *testing.T) {
+	msg := &GoAway{NewSessionURI: strings.Repeat("x", 8192)}
+	for _, streamType := range []StreamType{StreamTypeControl, StreamTypeRequest} {
+		p := mustParser(t, bytes.NewReader(encode(t, msg)), 23, streamType)
+		got, err := p.Read()
+		require.NoError(t, err)
+		assert.Equal(t, msg, got)
+
+		// Supply the oversized declaration without a URI body.
+		body := varint.Append(nil, 8193)
+		raw := varint.Append(nil, uint64(ControlMessageTypeGoAway))
+		raw = varint.Append(raw, uint64(len(body)))
+		_, err = mustParser(t, bytes.NewReader(append(raw, body...)), 23, streamType).Read()
+		require.ErrorIs(t, err, ErrFieldLengthExceeded)
+	}
 }
 
 func TestAppenderMaxControlMessageSize(t *testing.T) {

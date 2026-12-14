@@ -58,6 +58,9 @@ func (d *subgroupStream) read(header *wire.SubgroupHeader, parser messageReader)
 		m, err := parser.Read()
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !d.isStopped() {
+				if se, ok := sessionParseError(err); ok {
+					err = se
+				}
 				d.session.closeOnError(err)
 			}
 			return

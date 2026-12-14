@@ -23,26 +23,9 @@ func (m *SubscribeNamespace) parse_v23(r messageReader) error {
 		return err
 	}
 
-	var numTrackNamespacePrefix uint64
-	numTrackNamespacePrefix, err = varint.Read(r)
+	m.TrackNamespacePrefix, err = readTrackNamespace(r)
 	if err != nil {
 		return err
-	}
-
-	m.TrackNamespacePrefix = make([][]byte, 0)
-	for range numTrackNamespacePrefix {
-		var length uint64
-		length, err = varint.Read(r)
-		if err != nil {
-			return err
-		}
-
-		var value []byte
-		value, err = readBytes(r, length)
-		if err != nil {
-			return err
-		}
-		m.TrackNamespacePrefix = append(m.TrackNamespacePrefix, value)
 	}
 
 	m.Parameters, err = parseParameters_v23(r)

@@ -159,10 +159,10 @@ func TestGoAwayURITooLongClosesSession(t *testing.T) {
 
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
 	reader.feed(encodeControlMessage(t, &wire.GoAway{
-		NewSessionURI: strings.Repeat("a", maxGoAwayURILength+1),
+		NewSessionURI: strings.Repeat("a", 8193),
 	}))
 
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeFieldLengthExceeded)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)

@@ -11,6 +11,9 @@ import (
 
 func TestSessionParseErrorFetchObject(t *testing.T) {
 	cases := map[error]ErrorCode{
+		wire.ErrInvalidTrackNamespace: ErrorCodeInvalidTrackNamespace,
+		wire.ErrEmptyTrackName:        ErrorCodeProtocolViolation,
+		wire.ErrMalformedKeyValue:     ErrorCodeMalformedKeyValue,
 		wire.ErrMalformedObject:       ErrorCodeMalformedObject,
 		wire.ErrDeltaEncodingOverflow: ErrorCodeDeltaEncodingOverflow,
 	}

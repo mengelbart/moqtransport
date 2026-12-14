@@ -2,6 +2,7 @@ package wire
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 )
 
@@ -17,10 +18,13 @@ func ParseRedirectDetail(detail KeyValuePair) (Redirect, error) {
 	var redirect Redirect
 	r := &boundedReader{reader: bytes.NewReader(detail.Bytes), n: int64(len(detail.Bytes))}
 	if err := redirect.parse_v23(r); err != nil {
-		return Redirect{}, fmt.Errorf("invalid redirect detail: %w", err)
+		if errors.Is(err, ErrInvalidTrackNamespace) || errors.Is(err, ErrFieldLengthExceeded) {
+			return Redirect{}, fmt.Errorf("invalid redirect detail: %w", err)
+		}
+		return Redirect{}, fmt.Errorf("%w: REDIRECT detail: %v", ErrMalformedKeyValue, err)
 	}
 	if r.remaining() != 0 {
-		return Redirect{}, fmt.Errorf("invalid redirect detail: %w", ErrLengthMismatch)
+		return Redirect{}, fmt.Errorf("%w: trailing bytes in REDIRECT detail", ErrMalformedKeyValue)
 	}
 	return redirect, nil
 }

@@ -29,8 +29,6 @@ const (
 	defaultPublishDoneTimeout  = 5 * time.Second
 
 	defaultPublisherPriority uint8 = 128
-
-	maxGoAwayURILength = 8192
 )
 
 type messageReader interface {
@@ -337,7 +335,7 @@ func (s *Session) closeWithError(closeErr error) bool {
 
 // requestErrorFromWire converts a received REQUEST_ERROR and validates its
 // redirect. namespaceScoped is true for requests that carry no track name. A
-// non-nil SessionError is a PROTOCOL_VIOLATION the caller must close with.
+// non-nil SessionError is the error the caller must close the session with.
 func (s *Session) requestErrorFromWire(msg *wire.RequestError, namespaceScoped bool) (*RequestError, *SessionError) {
 	err := &RequestError{
 		Code:          RequestErrorCode(msg.ErrorCode).normalize(),
@@ -355,6 +353,9 @@ func (s *Session) requestErrorFromWire(msg *wire.RequestError, namespaceScoped b
 			}
 			decoded, parseErr := wire.ParseRedirectDetail(detail)
 			if parseErr != nil {
+				if se, ok := sessionParseError(parseErr); ok {
+					return nil, se
+				}
 				return nil, &SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: parseErr.Error()}
 			}
 			redirect = &decoded
@@ -376,6 +377,12 @@ func (s *Session) requestErrorFromWire(msg *wire.RequestError, namespaceScoped b
 		return nil, &SessionError{
 			Code:   uint64(ErrorCodeInvalidField),
 			Reason: "redirect with track name for namespace request",
+		}
+	}
+	if !namespaceScoped && len(redirect.TrackName) == 0 {
+		return nil, &SessionError{
+			Code:   uint64(ErrorCodeProtocolViolation),
+			Reason: "redirect with empty track name for track request",
 		}
 	}
 	err.Redirect = &Redirect{
@@ -537,10 +544,6 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 	}
 	switch m := msg.(type) {
 	case *wire.Setup:
-		if err := wire.ValidateSetupOptions(m.Options); err != nil {
-			s.closeWithError(&SessionError{Code: uint64(ErrorCodeInvalidParameter), Reason: err.Error(), Remote: false})
-			return
-		}
 		path, err := validatePathParameter(m.Options, s.conn.Protocol() == quic.ProtocolQUIC)
 		if err != nil {
 			s.closeWithError(&SessionError{Code: uint64(ErrorCodeInvalidPath), Reason: err.Error(), Remote: false})
@@ -548,11 +551,7 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 		}
 		peerMaxCtrlSize, err := wire.ParseMaxControlMessageSize(m.Options)
 		if err != nil {
-			code := ErrorCodeInvalidParameter
-			if errors.Is(err, wire.ErrMalformedSetupOption) {
-				code = ErrorCodeMalformedKeyValue
-			}
-			s.closeWithError(&SessionError{Code: uint64(code), Reason: err.Error(), Remote: false})
+			s.closeWithError(&SessionError{Code: uint64(ErrorCodeInvalidParameter), Reason: err.Error(), Remote: false})
 			return
 		}
 		rcs := newRemoteControlStream(m, parser, s)
@@ -971,12 +970,6 @@ func (s *Session) Subscribe(
 // validateGoAwayURI checks the new session URI of a received GOAWAY. A
 // non-nil result is the error the session must be closed with.
 func (s *Session) validateGoAwayURI(uri string) *SessionError {
-	if len(uri) > maxGoAwayURILength {
-		return &SessionError{
-			Code:   uint64(ErrorCodeProtocolViolation),
-			Reason: "GOAWAY new session URI too long",
-		}
-	}
 	if uri != "" && s.conn.Perspective() == quic.PerspectiveServer {
 		return &SessionError{
 			Code:   uint64(ErrorCodeProtocolViolation),

@@ -16,26 +16,9 @@ func (m *NamespaceDone) append_v23(buf []byte) []byte {
 func (m *NamespaceDone) parse_v23(r messageReader) error {
 	var err error
 
-	var numTrackNamespaceSuffix uint64
-	numTrackNamespaceSuffix, err = varint.Read(r)
+	m.TrackNamespaceSuffix, err = readTrackNamespace(r)
 	if err != nil {
 		return err
-	}
-
-	m.TrackNamespaceSuffix = make([][]byte, 0)
-	for range numTrackNamespaceSuffix {
-		var length uint64
-		length, err = varint.Read(r)
-		if err != nil {
-			return err
-		}
-
-		var value []byte
-		value, err = readBytes(r, length)
-		if err != nil {
-			return err
-		}
-		m.TrackNamespaceSuffix = append(m.TrackNamespaceSuffix, value)
 	}
 
 	return nil

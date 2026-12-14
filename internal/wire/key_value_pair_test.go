@@ -200,14 +200,20 @@ func TestParseKeyValuePair(t *testing.T) {
 }
 
 func TestParseKeyValuePairValueTooLong(t *testing.T) {
-	value := make([]byte, maxKeyValuePairValueLength+1)
-	data := varint.Append(nil, 1)
-	data = varint.Append(data, uint64(len(value)))
-	data = append(data, value...)
-
-	r := newTestBoundedReader(t, data, int64(len(data)))
-	_, err := parseKeyValuePair_v23(r, 0)
-	assert.ErrorIs(t, err, errKeyValuePairValueTooLong)
+	t.Run("at limit", func(t *testing.T) {
+		want := KeyValuePair{Type: 1, Bytes: make([]byte, maxKeyValuePairValueLength)}
+		data := appendKeyValuePairs_v23(nil, []KeyValuePair{want})
+		r := newTestBoundedReader(t, data, int64(len(data)))
+		got, err := parseKeyValuePair_v23(r, 0)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+	t.Run("oversized declaration", func(t *testing.T) {
+		data := varint.Append([]byte{1}, maxKeyValuePairValueLength+1)
+		r := newTestBoundedReader(t, data, int64(len(data)))
+		_, err := parseKeyValuePair_v23(r, 0)
+		assert.ErrorIs(t, err, ErrFieldLengthExceeded)
+	})
 }
 
 func TestParseKeyValuePairsAccumulatesTypes(t *testing.T) {

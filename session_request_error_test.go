@@ -81,6 +81,7 @@ func TestSubscribeRequestErrorRedirectServerWithoutURI(t *testing.T) {
 		ErrorCode: uint64(RequestErrorCodeRedirect),
 		Details: []wire.KeyValuePair{wire.RedirectDetail(wire.Redirect{
 			TrackNamespace: [][]byte{[]byte("other")},
+			TrackName:      []byte("track"),
 		})},
 	}))
 
@@ -90,7 +91,7 @@ func TestSubscribeRequestErrorRedirectServerWithoutURI(t *testing.T) {
 	require.NotNil(t, re.Redirect)
 	assert.Equal(t, "", re.Redirect.ConnectURI)
 	assert.Equal(t, [][]byte{[]byte("other")}, re.Redirect.Namespace)
-	assert.Empty(t, re.Redirect.Name)
+	assert.Equal(t, []byte("track"), re.Redirect.Name)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -106,6 +107,7 @@ func TestSubscribeRequestErrorRedirectWithURIOnServerClosesSession(t *testing.T)
 		ErrorCode: uint64(RequestErrorCodeRedirect),
 		Details: []wire.KeyValuePair{wire.RedirectDetail(wire.Redirect{
 			ConnectURI: "https://example.com/moq",
+			TrackName:  []byte("track"),
 		})},
 	}))
 
@@ -139,6 +141,10 @@ func TestRequestErrorFromWireNamespaceScoped(t *testing.T) {
 	require.NotNil(t, re.Redirect)
 	assert.Empty(t, re.Redirect.Name)
 
+	re, sessErr = session.requestErrorFromWire(msg, false)
+	assert.Nil(t, re)
+	assert.ErrorIs(t, sessErr, &SessionError{Code: uint64(ErrorCodeProtocolViolation)})
+
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
 }
@@ -154,18 +160,19 @@ func TestRequestErrorDetails(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		details []wire.KeyValuePair
+		code    ErrorCode
 	}{
-		{"missing", nil},
-		{"duplicate", []wire.KeyValuePair{redirect, redirect}},
-		{"truncated", []wire.KeyValuePair{{Type: wire.RequestErrorDetailRedirect, Bytes: []byte{1}}}},
-		{"trailing", []wire.KeyValuePair{{Type: wire.RequestErrorDetailRedirect, Bytes: append(redirect.Bytes, 0)}}},
+		{"missing", nil, ErrorCodeMalformedMessage},
+		{"duplicate", []wire.KeyValuePair{redirect, redirect}, ErrorCodeMalformedMessage},
+		{"truncated", []wire.KeyValuePair{{Type: wire.RequestErrorDetailRedirect, Bytes: []byte{1}}}, ErrorCodeMalformedKeyValue},
+		{"trailing", []wire.KeyValuePair{{Type: wire.RequestErrorDetailRedirect, Bytes: append(redirect.Bytes, 0)}}, ErrorCodeMalformedKeyValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, sessErr := session.requestErrorFromWire(&wire.RequestError{
 				ErrorCode: uint64(RequestErrorCodeRedirect), Details: tc.details,
 			}, false)
 			require.NotNil(t, sessErr)
-			assert.Equal(t, uint64(ErrorCodeMalformedMessage), sessErr.Code)
+			assert.Equal(t, uint64(tc.code), sessErr.Code)
 		})
 	}
 
@@ -410,11 +417,13 @@ func TestIncomingRedirectFromClient(t *testing.T) {
 	require.NoError(t, err)
 
 	request, stream := acceptSubscribe(t, conn, handler)
-	err = request.Redirect("https://example.com/moq", nil, nil)
+	err = request.Redirect("https://example.com/moq", nil, []byte("track"))
 	assert.ErrorIs(t, err, errRedirectURIFromClient)
+	err = request.Redirect("", [][]byte{[]byte("other")}, nil)
+	assert.ErrorIs(t, err, errRedirectEmptyName)
 	assert.Empty(t, stream.written())
 
-	require.NoError(t, request.Redirect("", [][]byte{[]byte("other")}, nil))
+	require.NoError(t, request.Redirect("", [][]byte{[]byte("other")}, []byte("track")))
 	<-stream.closed
 	reqErr := readRequestError(t, stream)
 	assert.Equal(t, uint64(RequestErrorCodeRedirect), reqErr.ErrorCode)
@@ -423,7 +432,7 @@ func TestIncomingRedirectFromClient(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "", redirect.ConnectURI)
 	assert.Equal(t, [][]byte{[]byte("other")}, redirect.TrackNamespace)
-	assert.Empty(t, redirect.TrackName)
+	assert.Equal(t, []byte("track"), redirect.TrackName)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)

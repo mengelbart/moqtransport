@@ -19,6 +19,9 @@ func (m *GoAway) parse_v23(r messageReader) error {
 	if err != nil {
 		return err
 	}
+	if NewSessionURILength > maxGoAwayURILength {
+		return ErrFieldLengthExceeded
+	}
 
 	var NewSessionURIBytes []byte
 	NewSessionURIBytes, err = readBytes(r, NewSessionURILength)
