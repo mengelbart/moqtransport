@@ -17,12 +17,20 @@ const (
 	ParameterTypeExpires                 uint64 = 0x08
 	ParameterTypeLargestObject           uint64 = 0x09
 	ParameterTypeFillTimeout             uint64 = 0x0A
-	ParameterTypeForward                 uint64 = 0x10
+	ParameterTypePaused                  uint64 = 0x11
 	ParameterTypeSubscriberPriority      uint64 = 0x20
-	ParameterTypeSubscriptionFilter      uint64 = 0x21
+	ParameterTypeLocationFilter          uint64 = 0x21
 	ParameterTypeGroupOrder              uint64 = 0x22
+	ParameterTypeFillParameters          uint64 = 0x23
+	ParameterTypeSubgroupFilter          uint64 = 0x25
+	ParameterTypeObjectIDFilter          uint64 = 0x26
+	ParameterTypePriorityFilter          uint64 = 0x27
+	ParameterTypeObjectPropertyFilter    uint64 = 0x28
+	ParameterTypeTrackPropertyFilter     uint64 = 0x29
 	ParameterTypeNewGroupRequest         uint64 = 0x32
 	ParameterTypeTrackNamespacePrefix    uint64 = 0x34
+	ParameterTypeIncludeProperties       uint64 = 0x35
+	ParameterTypeSubscribeTracksID       uint64 = 0x36
 )
 
 type ParameterEncoding uint8
@@ -33,6 +41,8 @@ const (
 	ParameterEncodingLocation
 	ParameterEncodingBytes
 	ParameterEncodingNamespace
+	ParameterEncodingLocationFilter
+	ParameterEncodingParameters
 )
 
 // ParameterScope identifies the message a parameter list belongs to. For
@@ -55,13 +65,21 @@ const (
 	ScopeRequestUpdateNamespace
 	ScopeRequestUpdateOther
 	ScopeRequestUpdateOk
+	ScopeFillParameters
+	ScopePublishStateNotify
+	ScopeRequestUpdateTracks
+	ScopeFetchOk
+	ScopeNamespaceOk
 )
 
-const scopeRequestUpdateAny = ScopeRequestUpdateSubscribe | ScopeRequestUpdateFetch | ScopeRequestUpdateNamespace | ScopeRequestUpdateOther
+const scopeRequestUpdateAny = ScopeRequestUpdateSubscribe | ScopeRequestUpdateFetch | ScopeRequestUpdateNamespace | ScopeRequestUpdateOther | ScopeRequestUpdateTracks
+
+const scopeObjectFilters = ScopeSubscribe | ScopeFetch | ScopeSubscribeTracks | ScopeRequestUpdateSubscribe | ScopeFillParameters
 
 const (
 	DefaultSubscriberPriority uint8  = 128
-	DefaultForward            uint8  = 1
+	DefaultPaused             uint8  = 0
+	DefaultIncludeProperties  uint8  = 1
 	DefaultRendezvousTimeout  uint64 = 0
 	DefaultExpires            uint64 = 0
 )
@@ -84,14 +102,13 @@ var parameterDefinitions = map[uint64]parameterDefinition{
 	ParameterTypeObjectDeliveryTimeout: {
 		name:     "OBJECT_DELIVERY_TIMEOUT",
 		encoding: ParameterEncodingVarint,
-		scopes:   ScopePublishOk | ScopeSubscribe | ScopeRequestUpdateSubscribe,
+		scopes:   ScopePublish | ScopeSubscribe | ScopeSubscribeTracks | ScopeRequestUpdateSubscribe,
 	},
 	ParameterTypeAuthorizationToken: {
 		name:     "AUTHORIZATION_TOKEN",
 		encoding: ParameterEncodingBytes,
 		scopes: ScopePublish | ScopeSubscribe | scopeRequestUpdateAny | ScopeSubscribeNamespace |
 			ScopeSubscribeTracks | ScopePublishNamespace | ScopeTrackStatus | ScopeFetch,
-		repeat: true,
 	},
 	ParameterTypeRendezvousTimeout: {
 		name:     "RENDEZVOUS_TIMEOUT",
@@ -101,59 +118,85 @@ var parameterDefinitions = map[uint64]parameterDefinition{
 	ParameterTypeSubgroupDeliveryTimeout: {
 		name:     "SUBGROUP_DELIVERY_TIMEOUT",
 		encoding: ParameterEncodingVarint,
-		scopes:   ScopePublishOk | ScopeSubscribe | ScopeRequestUpdateSubscribe,
+		scopes:   ScopePublish | ScopeSubscribe | ScopeSubscribeTracks | ScopeRequestUpdateSubscribe,
 	},
 	ParameterTypeExpires: {
 		name:     "EXPIRES",
 		encoding: ParameterEncodingVarint,
-		scopes:   ScopeSubscribeOk | ScopePublish | ScopePublishOk | ScopeRequestUpdateOk,
+		scopes:   ScopeSubscribeOk | ScopePublish | ScopePublishOk | ScopeRequestUpdateOk | ScopeTrackStatusOk | ScopeFetchOk | ScopeNamespaceOk,
 	},
 	ParameterTypeLargestObject: {
 		name:     "LARGEST_OBJECT",
 		encoding: ParameterEncodingLocation,
-		scopes:   ScopeSubscribeOk | ScopePublish | ScopeRequestUpdateOk | ScopeTrackStatusOk,
+		scopes:   ScopeSubscribeOk | ScopePublish | ScopeRequestUpdateOk | ScopeTrackStatusOk | ScopeFetchOk | ScopePublishStateNotify,
 	},
 	ParameterTypeFillTimeout: {
 		name:     "FILL_TIMEOUT",
 		encoding: ParameterEncodingVarint,
-		scopes:   ScopeFetch,
+		scopes:   ScopeFetch | ScopeFillParameters,
 	},
-	ParameterTypeForward: {
-		name:     "FORWARD",
+	ParameterTypePaused: {
+		name:     "PAUSED",
 		encoding: ParameterEncodingUint8,
-		scopes:   ScopeSubscribe | ScopeRequestUpdateSubscribe | ScopePublish | ScopePublishOk | ScopeSubscribeTracks,
+		scopes:   ScopeSubscribe | ScopeRequestUpdateSubscribe | ScopePublish | ScopeSubscribeTracks | ScopeRequestUpdateTracks | ScopePublishStateNotify,
 		max:      1,
 	},
 	ParameterTypeSubscriberPriority: {
 		name:     "SUBSCRIBER_PRIORITY",
 		encoding: ParameterEncodingUint8,
-		scopes:   ScopeSubscribe | ScopeFetch | ScopeRequestUpdateSubscribe | ScopeRequestUpdateFetch | ScopePublishOk,
+		scopes:   ScopeSubscribe | ScopeFetch | ScopeRequestUpdateSubscribe | ScopeRequestUpdateFetch | ScopePublish | ScopeSubscribeTracks | ScopeFillParameters,
 	},
-	ParameterTypeSubscriptionFilter: {
-		name:     "SUBSCRIPTION_FILTER",
-		encoding: ParameterEncodingBytes,
-		scopes:   ScopeSubscribe | ScopePublishOk | ScopeRequestUpdateSubscribe,
+	ParameterTypeLocationFilter: {
+		name:     "LOCATION_FILTER",
+		encoding: ParameterEncodingLocationFilter,
+		scopes:   ScopeSubscribe | ScopePublish | ScopeFetch | ScopeSubscribeTracks | ScopeRequestUpdateSubscribe | ScopePublishStateNotify | ScopeFillParameters,
 	},
 	ParameterTypeGroupOrder: {
 		name:     "GROUP_ORDER",
 		encoding: ParameterEncodingUint8,
-		scopes:   ScopeSubscribe | ScopePublishOk | ScopeFetch,
+		scopes:   ScopeSubscribe | ScopePublish | ScopeFetch | ScopeSubscribeTracks | ScopeFillParameters,
 		min:      GroupOrderAscending,
 		max:      GroupOrderDescending,
+	},
+	ParameterTypeFillParameters: {
+		name: "FILL_PARAMETERS", encoding: ParameterEncodingParameters,
+		scopes: ScopeSubscribe | ScopeSubscribeTracks | ScopePublish | ScopeRequestUpdateSubscribe,
+	},
+	ParameterTypeSubgroupFilter: {
+		name: "SUBGROUP_FILTER", encoding: ParameterEncodingBytes, scopes: scopeObjectFilters, repeat: true,
+	},
+	ParameterTypeObjectIDFilter: {
+		name: "OBJECTID_FILTER", encoding: ParameterEncodingBytes, scopes: scopeObjectFilters, repeat: true,
+	},
+	ParameterTypePriorityFilter: {
+		name: "PRIORITY_FILTER", encoding: ParameterEncodingBytes, scopes: scopeObjectFilters, repeat: true,
+	},
+	ParameterTypeObjectPropertyFilter: {
+		name: "OBJECT_PROPERTY_FILTER", encoding: ParameterEncodingBytes, scopes: scopeObjectFilters, repeat: true,
+	},
+	ParameterTypeTrackPropertyFilter: {
+		name: "TRACK_PROPERTY_FILTER", encoding: ParameterEncodingBytes, scopes: ScopeSubscribeTracks | ScopeRequestUpdateTracks, repeat: true,
 	},
 	ParameterTypeNewGroupRequest: {
 		name:     "NEW_GROUP_REQUEST",
 		encoding: ParameterEncodingVarint,
-		scopes:   ScopePublishOk | ScopeSubscribe | ScopeRequestUpdateSubscribe,
+		scopes:   ScopeSubscribe | ScopeRequestUpdateSubscribe,
 	},
 	ParameterTypeTrackNamespacePrefix: {
 		name:     "TRACK_NAMESPACE_PREFIX",
 		encoding: ParameterEncodingNamespace,
-		scopes:   ScopeRequestUpdateNamespace,
+		scopes:   ScopeRequestUpdateNamespace | ScopeRequestUpdateTracks,
+	},
+	ParameterTypeIncludeProperties: {
+		name: "INCLUDE_PROPERTIES", encoding: ParameterEncodingUint8,
+		scopes: ScopeSubscribe | ScopeFetch | ScopeTrackStatus | ScopeSubscribeTracks, max: 1,
+	},
+	ParameterTypeSubscribeTracksID: {
+		name: "SUBSCRIBE_TRACKS_ID", encoding: ParameterEncodingVarint, scopes: ScopePublish,
 	},
 }
 
-// Parameter validation errors, all close the session with PROTOCOL_VIOLATION.
+// Parameter validation errors close the session with INVALID_PARAMETER.
 var (
 	ErrUnknownParameter   = errors.New("unknown parameter type")
 	ErrParameterScope     = errors.New("parameter not allowed in message")
@@ -166,12 +209,13 @@ var (
 // Parameter is a Message Parameter. Only the value field matching the encoding
 // of Type is used.
 type Parameter struct {
-	Type      uint64
-	Uint8     uint8
-	Varint    uint64
-	Location  Location
-	Bytes     []byte
-	Namespace [][]byte
+	Type       uint64
+	Uint8      uint8
+	Varint     uint64
+	Location   Location
+	Bytes      []byte
+	Namespace  [][]byte
+	Parameters []Parameter
 }
 
 func (p *Parameter) Encoding() ParameterEncoding {
@@ -197,6 +241,10 @@ func (p *Parameter) append_v23(buf []byte) []byte {
 			buf = varint.Append(buf, uint64(len(v)))
 			buf = append(buf, v...)
 		}
+	case ParameterEncodingLocationFilter:
+		buf = append(buf, p.Bytes...)
+	case ParameterEncodingParameters:
+		buf = appendParameters_v23(buf, p.Parameters)
 	}
 	return buf
 }
@@ -237,6 +285,16 @@ func (p *Parameter) parse_v23(r messageReader) error {
 			p.Namespace = append(p.Namespace, v)
 		}
 		return nil
+	case ParameterEncodingLocationFilter:
+		f, err := parseLocationFilter(r)
+		if err != nil {
+			return err
+		}
+		p.Bytes = f.Append(nil)
+		return nil
+	case ParameterEncodingParameters:
+		p.Parameters, err = parseParameterList_v23(r, true)
+		return err
 	}
 	return fmt.Errorf("%w: 0x%x", ErrUnknownParameter, p.Type)
 }
@@ -270,6 +328,10 @@ func appendParameters_v23(buf []byte, params []Parameter) []byte {
 }
 
 func parseParameters_v23(r messageReader) ([]Parameter, error) {
+	return parseParameterList_v23(r, false)
+}
+
+func parseParameterList_v23(r messageReader, fill bool) ([]Parameter, error) {
 	count, err := varint.Read(r)
 	if err != nil {
 		return nil, err
@@ -285,6 +347,9 @@ func parseParameters_v23(r messageReader) ([]Parameter, error) {
 			return nil, ErrParameterTypeOverflow
 		}
 		p := Parameter{Type: prev + delta}
+		if fill && p.Type == ParameterTypeFillParameters {
+			return nil, fmt.Errorf("%w: nested FILL_PARAMETERS", ErrParameterScope)
+		}
 		if err := p.parse_v23(r); err != nil {
 			return nil, err
 		}
@@ -313,6 +378,16 @@ func ValidateParameters(scope ParameterScope, params []Parameter) error {
 		seen[p.Type] = struct{}{}
 		if def.encoding == ParameterEncodingUint8 && (p.Uint8 < def.min || (def.max > 0 && p.Uint8 > def.max)) {
 			return fmt.Errorf("%w: %s %d", ErrParameterValue, def.name, p.Uint8)
+		}
+		if def.encoding == ParameterEncodingLocationFilter {
+			if _, err := ParseLocationFilter(p.Bytes); err != nil {
+				return err
+			}
+		}
+		if def.encoding == ParameterEncodingParameters {
+			if err := ValidateParameters(ScopeFillParameters, p.Parameters); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

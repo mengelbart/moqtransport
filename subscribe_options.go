@@ -116,21 +116,23 @@ func setParameter(params []wire.Parameter, p wire.Parameter) []wire.Parameter {
 // parameterViolation is the session error for an invalid parameter list.
 func parameterViolation(err error) *SessionError {
 	return &SessionError{
-		Code:   uint64(ErrorCodeProtocolViolation),
+		Code:   uint64(ErrorCodeInvalidParameter),
 		Reason: fmt.Sprintf("invalid parameters: %v", err),
 	}
 }
 
-// isParameterParseError reports whether err is a parse failure that requires
-// closing the session with PROTOCOL_VIOLATION.
+// isParameterParseError reports parameter parse failures.
 func isParameterParseError(err error) bool {
-	return errors.Is(err, wire.ErrUnknownParameter) || errors.Is(err, wire.ErrParameterTypeOverflow)
+	return errors.Is(err, wire.ErrUnknownParameter) || errors.Is(err, wire.ErrParameterScope) ||
+		errors.Is(err, wire.ErrUnknownFilterType)
 }
 
 // sessionParseError maps wire parse errors that require closing the session to
 // their corresponding SessionError.
 func sessionParseError(err error) (*SessionError, bool) {
 	switch {
+	case errors.Is(err, wire.ErrParameterTypeOverflow), errors.Is(err, wire.ErrFilterEndOverflow):
+		return &SessionError{Code: uint64(ErrorCodeDeltaEncodingOverflow), Reason: err.Error()}, true
 	case errors.Is(err, wire.ErrFieldLengthExceeded):
 		return &SessionError{
 			Code:   uint64(ErrorCodeFieldLengthExceeded),
@@ -197,11 +199,27 @@ func WithGroupOrder(order GroupOrder) OutgoingSubscribeRequestOption {
 func WithForward(forward bool) OutgoingSubscribeRequestOption {
 	return func(r *OutgoingSubscribeRequest) error {
 		var v uint8
-		if forward {
+		if !forward {
 			v = 1
 		}
 		r.parameters = setParameter(r.parameters, wire.Parameter{
-			Type:  wire.ParameterTypeForward,
+			Type:  wire.ParameterTypePaused,
+			Uint8: v,
+		})
+		return nil
+	}
+}
+
+// WithIncludeProperties asks whether the SUBSCRIBE_OK should include track properties.
+// The default is true.
+func WithIncludeProperties(include bool) OutgoingSubscribeRequestOption {
+	return func(r *OutgoingSubscribeRequest) error {
+		var v uint8
+		if include {
+			v = 1
+		}
+		r.parameters = setParameter(r.parameters, wire.Parameter{
+			Type:  wire.ParameterTypeIncludeProperties,
 			Uint8: v,
 		})
 		return nil
@@ -261,11 +279,12 @@ type subscribeParameters struct {
 	rendezvousTimeout       time.Duration
 	newGroupRequest         uint64
 	hasNewGroupRequest      bool
+	includeProperties       bool
 	filter                  *SubscriptionFilter
 }
 
 // parseSubscribeParameters validates and reads a SUBSCRIBE parameter list. An
-// error requires closing the session with PROTOCOL_VIOLATION.
+// error requires closing the session with INVALID_PARAMETER or DELTA_ENCODING_OVERFLOW.
 func parseSubscribeParameters(params []wire.Parameter) (subscribeParameters, error) {
 	if err := wire.ValidateParameters(wire.ScopeSubscribe, params); err != nil {
 		return subscribeParameters{}, err
@@ -273,7 +292,8 @@ func parseSubscribeParameters(params []wire.Parameter) (subscribeParameters, err
 	p := subscribeParameters{
 		subscriberPriority:      wire.Uint8ParameterValue(params, wire.ParameterTypeSubscriberPriority, wire.DefaultSubscriberPriority),
 		groupOrder:              GroupOrder(wire.Uint8ParameterValue(params, wire.ParameterTypeGroupOrder, uint8(GroupOrderPublisher))),
-		forward:                 wire.Uint8ParameterValue(params, wire.ParameterTypeForward, wire.DefaultForward) == 1,
+		forward:                 wire.Uint8ParameterValue(params, wire.ParameterTypePaused, wire.DefaultPaused) == 0,
+		includeProperties:       wire.Uint8ParameterValue(params, wire.ParameterTypeIncludeProperties, wire.DefaultIncludeProperties) == 1,
 		subgroupDeliveryTimeout: millis(wire.VarintParameterValue(params, wire.ParameterTypeSubgroupDeliveryTimeout, 0)),
 		objectDeliveryTimeout:   millis(wire.VarintParameterValue(params, wire.ParameterTypeObjectDeliveryTimeout, 0)),
 		rendezvousTimeout:       millis(wire.VarintParameterValue(params, wire.ParameterTypeRendezvousTimeout, wire.DefaultRendezvousTimeout)),
@@ -284,8 +304,8 @@ func parseSubscribeParameters(params []wire.Parameter) (subscribeParameters, err
 			p.hasNewGroupRequest = true
 		}
 	}
-	if data, ok := wire.BytesParameterValue(params, wire.ParameterTypeSubscriptionFilter); ok {
-		w, err := wire.ParseSubscriptionFilter(data)
+	if data, ok := wire.BytesParameterValue(params, wire.ParameterTypeLocationFilter); ok {
+		w, err := wire.ParseLocationFilter(data)
 		if err != nil {
 			return subscribeParameters{}, err
 		}

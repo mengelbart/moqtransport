@@ -23,6 +23,9 @@ var (
 	errSubscriptionAccepted    = errors.New("subscription was already accepted")
 )
 
+// ErrSubscriptionPaused is returned when sending objects on a paused subscription.
+var ErrSubscriptionPaused = errors.New("subscription is paused")
+
 type IncomingSubscribeRequest struct {
 	logger  *slog.Logger
 	session *Session
@@ -82,6 +85,10 @@ func (r *IncomingSubscribeRequest) readMessages() {
 		}
 		switch msg := msg.(type) {
 		case *wire.RequestUpdate:
+			if err := wire.ValidateParameters(wire.ScopeRequestUpdateSubscribe, msg.Parameters); err != nil {
+				r.session.closeWithError(parameterViolation(err))
+				return
+			}
 			// TODO
 		case *wire.GoAway:
 			if r.goAwayReceived {
@@ -120,11 +127,11 @@ func (r *IncomingSubscribeRequest) Accept(options ...AcceptOption) error {
 		if err := opt(&c); err != nil {
 			return err
 		}
+		if !r.params.includeProperties {
+			c.msg.Properties = nil
+		}
 	}
 	if err := r.markAccepted(&c); err != nil {
-		if errors.Is(err, ErrInvalidRange) {
-			r.Reject(RequestErrorCodeInvalidRange, "end group already published")
-		}
 		return err
 	}
 	r.logger.Debug("accepting subscribe request", "trackAlias", c.msg.TrackAlias)
@@ -151,9 +158,6 @@ func (r *IncomingSubscribeRequest) markAccepted(c *acceptConfig) error {
 		largest = &Location{Group: l.Group, Object: l.Object}
 	}
 	f := r.params.filter
-	if f != nil && f.Type == FilterTypeAbsoluteRange && largest != nil && f.EndGroup < largest.Group {
-		return ErrInvalidRange
-	}
 	if c.explicitAlias {
 		if err := r.session.publishedAliases.reserve(r.namespace, r.name, c.msg.TrackAlias); err != nil {
 			return err
@@ -335,6 +339,10 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 		r.lock.Unlock()
 		return errSubscriptionClosed
 	}
+	if !r.params.forward {
+		r.lock.Unlock()
+		return ErrSubscriptionPaused
+	}
 	if !r.delivery.contains(Location{Group: msg.GroupID, Object: msg.ObjectID}) {
 		r.lock.Unlock()
 		return ErrOutsideFilter
@@ -355,12 +363,18 @@ func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, prio
 		r.lock.Unlock()
 		return nil, errSubscriptionClosed
 	}
+	if !r.params.forward {
+		r.lock.Unlock()
+		return nil, ErrSubscriptionPaused
+	}
 	if !r.delivery.containsGroup(groupID) {
 		r.lock.Unlock()
 		return nil, ErrOutsideFilter
 	}
 	trackAlias := r.trackAlias
 	minObjectID := r.delivery.minObjectID(groupID)
+	objectIDBounded := r.delivery.objectBounded && groupID == r.delivery.endGroup
+	maxObjectID := r.delivery.endObject
 	r.lock.Unlock()
 
 	stream, err := r.session.conn.OpenUniStream()
@@ -385,6 +399,8 @@ func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, prio
 	r.subgroups[subgroup] = struct{}{}
 	r.lock.Unlock()
 	subgroup.minObjectID = minObjectID
+	subgroup.maxObjectID = maxObjectID
+	subgroup.objectIDBounded = objectIDBounded
 	return subgroup, nil
 }
 

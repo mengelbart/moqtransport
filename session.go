@@ -725,11 +725,29 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 
 	switch m := msg.(type) {
 	case *wire.TrackStatus:
+		if err := wire.ValidateParameters(wire.ScopeTrackStatus, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.Subscribe:
 		params, err := parseSubscribeParameters(m.Parameters)
 		if err != nil {
 			s.closeWithError(parameterViolation(err))
+			return
+		}
+		for _, p := range m.Parameters {
+			switch p.Type {
+			case wire.ParameterTypeFillParameters, wire.ParameterTypeSubgroupFilter,
+				wire.ParameterTypeObjectIDFilter, wire.ParameterTypePriorityFilter,
+				wire.ParameterTypeObjectPropertyFilter:
+				s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "fill and range filters are not supported")
+				return
+			}
+		}
+		if params.filter != nil && params.filter.Type == FilterTypeAbsoluteRange &&
+			params.filter.EndGroup == params.filter.Start.Group && params.filter.EndObject < params.filter.Start.Object {
+			s.rejectRequest(stream, m.RequestID, RequestErrorCodeInvalidFilter, "filter end before start")
 			return
 		}
 		if s.handler == nil {
@@ -739,14 +757,34 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 		s.handler.HandleSubscribe(request)
 		request.readMessages()
 	case *wire.Publish:
+		if err := wire.ValidateParameters(wire.ScopePublish, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.Fetch:
+		if err := wire.ValidateParameters(wire.ScopeFetch, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.PublishNamespace:
+		if err := wire.ValidateParameters(wire.ScopePublishNamespace, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.SubscribeNamespace:
+		if err := wire.ValidateParameters(wire.ScopeSubscribeNamespace, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	case *wire.SubscribeTracks:
+		if err := wire.ValidateParameters(wire.ScopeSubscribeTracks, m.Parameters); err != nil {
+			s.closeWithError(parameterViolation(err))
+			return
+		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	default:
 		s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("unexpected message type: %T", m), Remote: false})

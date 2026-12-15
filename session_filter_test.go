@@ -16,7 +16,7 @@ func filterParameter(t *testing.T, f SubscriptionFilter) wire.Parameter {
 	t.Helper()
 	w, err := f.toWire()
 	require.NoError(t, err)
-	return wire.Parameter{Type: wire.ParameterTypeSubscriptionFilter, Bytes: w.Append(nil)}
+	return wire.Parameter{Type: wire.ParameterTypeLocationFilter, Bytes: w.Append(nil)}
 }
 
 // acceptFiltered delivers a SUBSCRIBE carrying f and accepts it with options.
@@ -63,9 +63,9 @@ func TestSubscribeSendsFilter(t *testing.T) {
 
 		result, requestStream := subscribe(t, context.Background(), session, conn, WithSubscriptionFilter(f))
 		params := sentSubscribe(t, requestStream).Parameters
-		data, ok := wire.BytesParameterValue(params, wire.ParameterTypeSubscriptionFilter)
+		data, ok := wire.BytesParameterValue(params, wire.ParameterTypeLocationFilter)
 		require.True(t, ok)
-		w, err := wire.ParseSubscriptionFilter(data)
+		w, err := wire.ParseLocationFilter(data)
 		require.NoError(t, err)
 		assert.Equal(t, f, filterFromWire(w))
 
@@ -124,10 +124,13 @@ func TestIncomingSubscribeInvalidFilterClosesSession(t *testing.T) {
 	overflow = varint.Append(overflow, math.MaxUint64)
 	overflow = append(overflow, 0x00, 0x01)
 
-	for name, data := range map[string][]byte{
-		"unknown type": {0x07},
-		"overflow":     overflow,
-		"truncated":    {0x03, 0x01},
+	for name, tc := range map[string]struct {
+		data []byte
+		code ErrorCode
+	}{
+		"unknown type": {[]byte{0x07}, ErrorCodeInvalidParameter},
+		"overflow":     {overflow, ErrorCodeDeltaEncodingOverflow},
+		"truncated":    {[]byte{0x03, 0x01}, ErrorCodeMalformedMessage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conn := newTestConnection(t)
@@ -136,10 +139,10 @@ func TestIncomingSubscribeInvalidFilterClosesSession(t *testing.T) {
 			require.NoError(t, err)
 
 			conn.acceptStream(encodeControlMessage(t, subscribeMessage(wire.Parameter{
-				Type:  wire.ParameterTypeSubscriptionFilter,
-				Bytes: data,
+				Type:  wire.ParameterTypeLocationFilter,
+				Bytes: tc.data,
 			})))
-			requireProtocolViolation(t, session)
+			requireSessionError(t, session, tc.code)
 
 			session.CloseWithError(0, "closing")
 			goleak.VerifyNone(t)
@@ -208,22 +211,18 @@ func TestRelativeFilterWithoutLargestObjectStartsAtZero(t *testing.T) {
 	}
 }
 
-func TestAcceptRejectsPublishedEndGroup(t *testing.T) {
+func TestAcceptAllowsPublishedEndGroup(t *testing.T) {
 	conn := newTestConnection(t)
 	handler := NewMockHandler(conn.ctrl)
 	session, err := NewSession(conn, "", WithHandler(handler))
 	require.NoError(t, err)
 
 	f := AbsoluteRangeFilter(Location{Group: 2}, 7)
-	request, stream := acceptSubscribeMessage(t, conn, handler, subscribeMessage(filterParameter(t, f)))
+	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage(filterParameter(t, f)))
 	err = request.Accept(WithLargestObject(Location{Group: 8}))
-	assert.ErrorIs(t, err, ErrInvalidRange)
-
-	reqErr, ok := requestStreamMessage(t, stream.written()).(*wire.RequestError)
-	require.True(t, ok)
-	assert.Equal(t, uint64(RequestErrorCodeInvalidRange), reqErr.ErrorCode)
-	requireStreamClosed(t, stream)
-	requireContextDone(t, request.Context())
+	require.NoError(t, err)
+	requireObjectAllowed(t, request, 7, 0, true)
+	requireOutsideFilter(t, request, 8)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -232,6 +231,35 @@ func TestAcceptRejectsPublishedEndGroup(t *testing.T) {
 func TestAcceptWithEndGroupInProgress(t *testing.T) {
 	request, session := acceptFiltered(t, AbsoluteRangeFilter(Location{Group: 2}, 7), WithLargestObject(Location{Group: 7, Object: 3}))
 	requireObjectAllowed(t, request, 7, 4, true)
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestRelativeStartClamps(t *testing.T) {
+	for _, tc := range []struct {
+		largest uint64
+		back    uint64
+		start   uint64
+	}{
+		{10, 0, 11}, {10, 1, 10}, {10, 12, 0},
+		{math.MaxUint64, 0, math.MaxUint64},
+		{math.MaxUint64, 1, math.MaxUint64},
+		{math.MaxUint64, 2, math.MaxUint64 - 1},
+	} {
+		f := RelativeStartFilter(tc.back)
+		got := resolveFilter(&f, &Location{Group: tc.largest})
+		assert.Equal(t, tc.start, got.start.Group)
+	}
+	f := LargestObjectFilter()
+	assert.True(t, resolveFilter(&f, &Location{Group: math.MaxUint64, Object: math.MaxUint64}).empty)
+}
+
+func TestAbsoluteObjectRangeFilterEnforced(t *testing.T) {
+	request, session := acceptFiltered(t, AbsoluteObjectRangeFilter(Location{Group: 5, Object: 3}, Location{Group: 7, Object: 4}))
+	requireObjectAllowed(t, request, 7, 4, true)
+	requireObjectAllowed(t, request, 7, 5, false)
+	assert.ErrorIs(t, request.SendDatagram(7, 5, 0, false, nil), ErrOutsideFilter)
+	assert.NoError(t, request.SendDatagram(7, 4, 0, false, nil))
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
 }

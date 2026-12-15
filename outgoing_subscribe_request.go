@@ -171,6 +171,10 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				})
 				return
 			}
+			if err := wire.ValidateParameters(wire.ScopeRequestUpdateOk, msg.Parameters); err != nil {
+				r.session.closeWithError(parameterViolation(err))
+				return
+			}
 		case *wire.RequestError:
 			if !r.established {
 				reqErr, sessErr := r.session.requestErrorFromWire(msg, false)
@@ -181,6 +185,16 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				r.respond(reqErr)
 				return
 			}
+		case *wire.PublishStateNotify:
+			if err := wire.ValidateParameters(wire.ScopePublishStateNotify, msg.Parameters); err != nil {
+				r.session.closeWithError(parameterViolation(err))
+				return
+			}
+			r.session.closeWithError(&SessionError{
+				Code:   uint64(ErrorCodeProtocolViolation),
+				Reason: "PUBLISH_STATE_NOTIFY is not supported",
+			})
+			return
 		case *wire.PublishDone:
 			if !r.established {
 				r.session.closeWithError(&SessionError{
