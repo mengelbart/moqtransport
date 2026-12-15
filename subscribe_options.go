@@ -213,13 +213,13 @@ func WithGroupOrder(order GroupOrder) OutgoingSubscribeRequestOption {
 	}
 }
 
-// WithForward sets the initial forward state. A subscription with forward set
-// to false is established, but the publisher sends no objects. The default is
-// true.
-func WithForward(forward bool) OutgoingSubscribeRequestOption {
+// WithPaused sets the initial paused state. A paused subscription is
+// established, but the publisher sends no objects. The default is false.
+// Changing the paused state after establishment is not supported.
+func WithPaused(paused bool) OutgoingSubscribeRequestOption {
 	return func(r *OutgoingSubscribeRequest) error {
 		var v uint8
-		if !forward {
+		if paused {
 			v = 1
 		}
 		r.parameters = setParameter(r.parameters, wire.Parameter{
@@ -293,7 +293,7 @@ func WithNewGroupRequest(largestGroup uint64) OutgoingSubscribeRequestOption {
 type subscribeParameters struct {
 	subscriberPriority      uint8
 	groupOrder              GroupOrder
-	forward                 bool
+	paused                  bool
 	subgroupDeliveryTimeout time.Duration
 	objectDeliveryTimeout   time.Duration
 	rendezvousTimeout       time.Duration
@@ -312,7 +312,7 @@ func parseSubscribeParameters(params []wire.Parameter) (subscribeParameters, err
 	p := subscribeParameters{
 		subscriberPriority:      wire.Uint8ParameterValue(params, wire.ParameterTypeSubscriberPriority, wire.DefaultSubscriberPriority),
 		groupOrder:              GroupOrder(wire.Uint8ParameterValue(params, wire.ParameterTypeGroupOrder, uint8(GroupOrderPublisher))),
-		forward:                 wire.Uint8ParameterValue(params, wire.ParameterTypePaused, wire.DefaultPaused) == 0,
+		paused:                  wire.Uint8ParameterValue(params, wire.ParameterTypePaused, wire.DefaultPaused) == 1,
 		includeProperties:       wire.Uint8ParameterValue(params, wire.ParameterTypeIncludeProperties, wire.DefaultIncludeProperties) == 1,
 		subgroupDeliveryTimeout: millis(wire.VarintParameterValue(params, wire.ParameterTypeSubgroupDeliveryTimeout, 0)),
 		objectDeliveryTimeout:   millis(wire.VarintParameterValue(params, wire.ParameterTypeObjectDeliveryTimeout, 0)),

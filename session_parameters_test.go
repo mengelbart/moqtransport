@@ -74,7 +74,7 @@ func TestSubscribeSendsParameters(t *testing.T) {
 	result, requestStream := subscribe(t, context.Background(), session, conn,
 		WithSubscriberPriority(7),
 		WithGroupOrder(GroupOrderDescending),
-		WithForward(false),
+		WithPaused(true),
 		WithSubgroupDeliveryTimeout(2*time.Second),
 		WithObjectDeliveryTimeout(300*time.Millisecond),
 		WithRendezvousTimeout(time.Second),
@@ -101,6 +101,33 @@ func TestSubscribeSendsParameters(t *testing.T) {
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
+}
+
+func TestWithPausedOverridesPreviousValue(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options []OutgoingSubscribeRequestOption
+		want    uint8
+	}{
+		{"explicitly unpaused", []OutgoingSubscribeRequestOption{WithPaused(false)}, 0},
+		{"unpause", []OutgoingSubscribeRequestOption{WithPaused(true), WithPaused(false)}, 0},
+		{"pause", []OutgoingSubscribeRequestOption{WithPaused(false), WithPaused(true)}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := newTestConnection(t)
+			session, err := NewSession(conn, "")
+			require.NoError(t, err)
+
+			result, stream := subscribe(t, context.Background(), session, conn, tc.options...)
+			assert.Equal(t, []wire.Parameter{{Type: wire.ParameterTypePaused, Uint8: tc.want}}, sentSubscribe(t, stream).Parameters)
+			stream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
+			_, err = awaitSubscribe(t, result)
+			require.NoError(t, err)
+
+			session.CloseWithError(0, "closing")
+			goleak.VerifyNone(t)
+		})
+	}
 }
 
 func TestSubscribeOptionErrors(t *testing.T) {
@@ -247,7 +274,7 @@ func TestIncomingSubscribeDefaults(t *testing.T) {
 	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage())
 	assert.Equal(t, DefaultSubscriberPriority, request.SubscriberPriority())
 	assert.Equal(t, GroupOrderPublisher, request.GroupOrder())
-	assert.True(t, request.Forward())
+	assert.False(t, request.Paused())
 	assert.Zero(t, request.SubgroupDeliveryTimeout())
 	assert.Zero(t, request.ObjectDeliveryTimeout())
 	assert.Zero(t, request.RendezvousTimeout())
@@ -275,11 +302,14 @@ func TestIncomingSubscribeParameters(t *testing.T) {
 	))
 	assert.Equal(t, uint8(9), request.SubscriberPriority())
 	assert.Equal(t, GroupOrderAscending, request.GroupOrder())
-	assert.False(t, request.Forward())
+	assert.True(t, request.Paused())
 	require.NoError(t, request.Accept())
 	assert.ErrorIs(t, request.SendDatagram(0, 0, 0, false, nil), ErrSubscriptionPaused)
+	assert.ErrorIs(t, request.SendDatagramStatus(0, 0, 0, ObjectStatusEndOfTrack), ErrSubscriptionPaused)
 	_, err = request.OpenSubgroup(0, 0, 0)
 	assert.ErrorIs(t, err, ErrSubscriptionPaused)
+	assert.Empty(t, conn.datagramsSent())
+	assert.Equal(t, 1, conn.openedUniStreams())
 	assert.Equal(t, 2*time.Second, request.SubgroupDeliveryTimeout())
 	assert.Equal(t, 300*time.Millisecond, request.ObjectDeliveryTimeout())
 	assert.Equal(t, time.Second, request.RendezvousTimeout())
@@ -326,7 +356,7 @@ func TestUnsupportedFillAndRangeFiltersRejected(t *testing.T) {
 func TestIncomingSubscribeInvalidParametersCloseSession(t *testing.T) {
 	cases := map[string][]wire.Parameter{
 		"group order out of range": {{Type: wire.ParameterTypeGroupOrder, Uint8: 3}},
-		"forward out of range":     {{Type: wire.ParameterTypePaused, Uint8: 2}},
+		"paused out of range":      {{Type: wire.ParameterTypePaused, Uint8: 2}},
 		"wrong scope":              {{Type: wire.ParameterTypeExpires, Varint: 1}},
 		"duplicate": {
 			{Type: wire.ParameterTypeSubscriberPriority, Uint8: 1},

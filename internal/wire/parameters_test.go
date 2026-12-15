@@ -214,7 +214,7 @@ func TestValidateParameters(t *testing.T) {
 			err:    ErrParameterValue,
 		},
 		{
-			name:   "forward out of range",
+			name:   "paused out of range",
 			scope:  ScopeSubscribe,
 			params: []Parameter{{Type: ParameterTypePaused, Uint8: 2}},
 			err:    ErrParameterValue,

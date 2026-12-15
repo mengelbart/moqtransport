@@ -309,7 +309,8 @@ func (r *IncomingSubscribeRequest) sendRequestError(msg *wire.RequestError) {
 
 // SendDatagram sends one object with a payload as a datagram. Errors from the
 // connection, e.g. a datagram exceeding the maximum size, are returned to the
-// caller so it can fall back to a subgroup.
+// caller so it can fall back to a subgroup. It returns ErrSubscriptionPaused
+// if the subscription is paused.
 func (r *IncomingSubscribeRequest) SendDatagram(groupID, objectID uint64, priority uint8, endOfGroup bool, payload []byte) error {
 	msg := &wire.DatagramObject{
 		GroupID:           groupID,
@@ -322,7 +323,8 @@ func (r *IncomingSubscribeRequest) SendDatagram(groupID, objectID uint64, priori
 }
 
 // SendDatagramStatus sends a status-only object, e.g. end of group or end of
-// track, as a datagram.
+// track, as a datagram. It returns ErrSubscriptionPaused if the subscription
+// is paused.
 func (r *IncomingSubscribeRequest) SendDatagramStatus(groupID, objectID uint64, priority uint8, status ObjectStatus) error {
 	if !status.valid() {
 		return errInvalidObjectStatus
@@ -343,7 +345,7 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 		r.lock.Unlock()
 		return errSubscriptionClosed
 	}
-	if !r.params.forward {
+	if r.params.paused {
 		r.lock.Unlock()
 		return ErrSubscriptionPaused
 	}
@@ -361,13 +363,14 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 
 // OpenSubgroup opens a data stream for a subgroup of the subscription. Every
 // subgroup must be closed or reset before the subscription can be closed.
+// It returns ErrSubscriptionPaused if the subscription is paused.
 func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, priority uint8) (*Subgroup, error) {
 	r.lock.Lock()
 	if r.closed {
 		r.lock.Unlock()
 		return nil, errSubscriptionClosed
 	}
-	if !r.params.forward {
+	if r.params.paused {
 		r.lock.Unlock()
 		return nil, ErrSubscriptionPaused
 	}
@@ -463,10 +466,10 @@ func (r *IncomingSubscribeRequest) GroupOrder() GroupOrder {
 	return r.params.groupOrder
 }
 
-// Forward reports the initial forward state. While it is false, the
-// subscriber does not want objects to be sent.
-func (r *IncomingSubscribeRequest) Forward() bool {
-	return r.params.forward
+// Paused reports whether the subscriber initially requested a paused
+// subscription. Changing the paused state after establishment is not supported.
+func (r *IncomingSubscribeRequest) Paused() bool {
+	return r.params.paused
 }
 
 // SubgroupDeliveryTimeout returns the SUBGROUP_DELIVERY_TIMEOUT the
