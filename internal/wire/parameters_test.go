@@ -33,12 +33,20 @@ func TestEveryParameterTypeHasAnEncoding(t *testing.T) {
 		ParameterTypeExpires,
 		ParameterTypeLargestObject,
 		ParameterTypeFillTimeout,
-		ParameterTypeForward,
+		ParameterTypePaused,
 		ParameterTypeSubscriberPriority,
-		ParameterTypeSubscriptionFilter,
+		ParameterTypeLocationFilter,
 		ParameterTypeGroupOrder,
+		ParameterTypeFillParameters,
+		ParameterTypeSubgroupFilter,
+		ParameterTypeObjectIDFilter,
+		ParameterTypePriorityFilter,
+		ParameterTypeObjectPropertyFilter,
+		ParameterTypeTrackPropertyFilter,
 		ParameterTypeNewGroupRequest,
 		ParameterTypeTrackNamespacePrefix,
+		ParameterTypeIncludeProperties,
+		ParameterTypeSubscribeTracksID,
 	} {
 		p := Parameter{Type: typ}
 		assert.NotZero(t, p.Encoding(), "type 0x%x", typ)
@@ -54,8 +62,8 @@ func TestParameterRoundTrip(t *testing.T) {
 	}{
 		{
 			name:  "uint8 zero",
-			param: Parameter{Type: ParameterTypeForward, Uint8: 0},
-			want:  []byte{0x01, 0x10, 0x00},
+			param: Parameter{Type: ParameterTypePaused, Uint8: 0},
+			want:  []byte{0x01, 0x11, 0x00},
 		},
 		{
 			name:  "uint8 max is one raw byte",
@@ -73,8 +81,8 @@ func TestParameterRoundTrip(t *testing.T) {
 			want:  []byte{0x01, 0x09, 0x80, 0xc8, 0x03},
 		},
 		{
-			name:  "bytes empty",
-			param: Parameter{Type: ParameterTypeSubscriptionFilter},
+			name:  "location filter none",
+			param: Parameter{Type: ParameterTypeLocationFilter, Bytes: []byte{0}},
 			want:  []byte{0x01, 0x21, 0x00},
 		},
 		{
@@ -149,12 +157,12 @@ func TestValidateParameters(t *testing.T) {
 			params: []Parameter{
 				{Type: ParameterTypeSubscriberPriority, Uint8: 10},
 				{Type: ParameterTypeGroupOrder, Uint8: GroupOrderDescending},
-				{Type: ParameterTypeForward, Uint8: 0},
+				{Type: ParameterTypePaused, Uint8: 0},
 				{Type: ParameterTypeSubgroupDeliveryTimeout, Varint: 100},
 				{Type: ParameterTypeObjectDeliveryTimeout, Varint: 50},
 				{Type: ParameterTypeRendezvousTimeout, Varint: 1000},
 				{Type: ParameterTypeNewGroupRequest, Varint: 0},
-				{Type: ParameterTypeSubscriptionFilter, Bytes: []byte{0x02}},
+				{Type: ParameterTypeLocationFilter, Bytes: []byte{0x05}},
 				{Type: ParameterTypeAuthorizationToken, Bytes: []byte("a")},
 			},
 		},
@@ -191,6 +199,7 @@ func TestValidateParameters(t *testing.T) {
 				{Type: ParameterTypeAuthorizationToken, Bytes: []byte("a")},
 				{Type: ParameterTypeAuthorizationToken, Bytes: []byte("b")},
 			},
+			err: ErrDuplicateParameter,
 		},
 		{
 			name:   "group order zero",
@@ -207,21 +216,21 @@ func TestValidateParameters(t *testing.T) {
 		{
 			name:   "forward out of range",
 			scope:  ScopeSubscribe,
-			params: []Parameter{{Type: ParameterTypeForward, Uint8: 2}},
+			params: []Parameter{{Type: ParameterTypePaused, Uint8: 2}},
 			err:    ErrParameterValue,
 		},
 		{
 			name:  "request update for subscription",
 			scope: ScopeRequestUpdateSubscribe,
 			params: []Parameter{
-				{Type: ParameterTypeForward, Uint8: 1},
-				{Type: ParameterTypeSubscriptionFilter, Bytes: []byte{0x02}},
+				{Type: ParameterTypePaused, Uint8: 1},
+				{Type: ParameterTypeLocationFilter, Bytes: []byte{0x05}},
 			},
 		},
 		{
 			name:   "request update for fetch rejects filter",
 			scope:  ScopeRequestUpdateFetch,
-			params: []Parameter{{Type: ParameterTypeSubscriptionFilter, Bytes: []byte{0x02}}},
+			params: []Parameter{{Type: ParameterTypeLocationFilter, Bytes: []byte{0x02}}},
 			err:    ErrParameterScope,
 		},
 		{
@@ -232,7 +241,7 @@ func TestValidateParameters(t *testing.T) {
 		{
 			name:   "request update for other requests only allows auth",
 			scope:  ScopeRequestUpdateOther,
-			params: []Parameter{{Type: ParameterTypeForward, Uint8: 1}},
+			params: []Parameter{{Type: ParameterTypePaused, Uint8: 1}},
 			err:    ErrParameterScope,
 		},
 		{
@@ -264,14 +273,14 @@ func TestParameterValueAccessors(t *testing.T) {
 		{Type: ParameterTypeLargestObject, Location: Location{Group: 3, Object: 4}},
 	}
 	assert.Equal(t, uint8(7), Uint8ParameterValue(params, ParameterTypeSubscriberPriority, DefaultSubscriberPriority))
-	assert.Equal(t, DefaultForward, Uint8ParameterValue(params, ParameterTypeForward, DefaultForward))
+	assert.Equal(t, DefaultPaused, Uint8ParameterValue(params, ParameterTypePaused, DefaultPaused))
 	assert.Equal(t, uint64(900), VarintParameterValue(params, ParameterTypeExpires, 0))
 	assert.Equal(t, uint64(5), VarintParameterValue(params, ParameterTypeRendezvousTimeout, 5))
 
 	b, ok := BytesParameterValue(params, ParameterTypeAuthorizationToken)
 	assert.True(t, ok)
 	assert.Equal(t, []byte("tok"), b)
-	_, ok = BytesParameterValue(params, ParameterTypeSubscriptionFilter)
+	_, ok = BytesParameterValue(params, ParameterTypeLocationFilter)
 	assert.False(t, ok)
 
 	l, ok := LocationParameterValue(params, ParameterTypeLargestObject)
@@ -284,10 +293,58 @@ func TestParameterValueAccessors(t *testing.T) {
 func TestAllBytesParameterValues(t *testing.T) {
 	params := []Parameter{
 		{Type: ParameterTypeAuthorizationToken, Bytes: []byte("a")},
-		{Type: ParameterTypeSubscriptionFilter, Bytes: []byte{0x02}},
+		{Type: ParameterTypeLocationFilter, Bytes: []byte{0x02}},
 		{Type: ParameterTypeAuthorizationToken, Bytes: []byte("b")},
 	}
 	assert.Equal(t, [][]byte{[]byte("a"), []byte("b")}, AllBytesParameterValues(params, ParameterTypeAuthorizationToken))
 	assert.Nil(t, AllBytesParameterValues(params, ParameterTypeExpires))
 	assert.Nil(t, AllBytesParameterValues(nil, ParameterTypeAuthorizationToken))
+}
+
+func TestFillParameterScopesAndWireFormat(t *testing.T) {
+	params := []Parameter{
+		{Type: ParameterTypeSubscriberPriority, Uint8: 5},
+		{Type: ParameterTypeFillParameters, Parameters: []Parameter{
+			{Type: ParameterTypeFillTimeout, Varint: 7},
+			{Type: ParameterTypeSubscriberPriority, Uint8: 9},
+			{Type: ParameterTypeLocationFilter, Bytes: []byte{1, 2}},
+			{Type: ParameterTypeSubgroupFilter, Bytes: []byte{0, 3, 2}},
+		}},
+	}
+	want := []byte{2, 0x20, 5, 3, 4, 0x0a, 7, 0x16, 9, 1, 1, 2, 4, 3, 0, 3, 2}
+	b := appendParameters_v23(nil, params)
+	assert.Equal(t, want, b)
+	got, err := parseParameterBytes(b)
+	require.NoError(t, err)
+	assert.Equal(t, params, got)
+	assert.NoError(t, ValidateParameters(ScopeSubscribe, got))
+
+	for _, invalid := range []Parameter{
+		{Type: ParameterTypeAuthorizationToken, Bytes: []byte("token")},
+		{Type: ParameterTypeFillParameters},
+		{Type: ParameterTypeTrackPropertyFilter},
+	} {
+		assert.ErrorIs(t, ValidateParameters(ScopeSubscribe, []Parameter{{
+			Type: ParameterTypeFillParameters, Parameters: []Parameter{invalid},
+		}}), ErrParameterScope)
+	}
+	_, err = parseParameterBytes([]byte{1, 0x23, 1, 0x23})
+	assert.ErrorIs(t, err, ErrParameterScope)
+}
+
+func TestRangeFilterParameterRepetitionAndScopes(t *testing.T) {
+	for _, typ := range []uint64{ParameterTypeSubgroupFilter, ParameterTypeObjectIDFilter, ParameterTypePriorityFilter, ParameterTypeObjectPropertyFilter} {
+		params := []Parameter{{Type: typ, Bytes: []byte{1, 3, 2}}, {Type: typ, Bytes: []byte{2, 4}}}
+		got, err := parseParameterBytes(appendParameters_v23(nil, params))
+		require.NoError(t, err)
+		assert.Equal(t, params, got)
+		assert.NoError(t, ValidateParameters(ScopeSubscribe, got))
+		assert.ErrorIs(t, ValidateParameters(ScopePublish, got), ErrParameterScope)
+	}
+	params := []Parameter{{Type: ParameterTypeTrackPropertyFilter}, {Type: ParameterTypeTrackPropertyFilter}}
+	assert.NoError(t, ValidateParameters(ScopeSubscribeTracks, params))
+	assert.ErrorIs(t, ValidateParameters(ScopeSubscribe, params), ErrParameterScope)
+	assert.ErrorIs(t, ValidateParameters(ScopeTrackStatus, []Parameter{{Type: ParameterTypeIncludeProperties, Uint8: 2}}), ErrParameterValue)
+	assert.NoError(t, ValidateParameters(ScopePublish, []Parameter{{Type: ParameterTypeSubscribeTracksID, Varint: 17}}))
+	assert.ErrorIs(t, ValidateParameters(ScopeSubscribe, []Parameter{{Type: ParameterTypeSubscribeTracksID}}), ErrParameterScope)
 }

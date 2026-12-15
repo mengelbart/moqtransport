@@ -80,6 +80,7 @@ func TestSubscribeSendsParameters(t *testing.T) {
 		WithRendezvousTimeout(time.Second),
 		WithNewGroupRequest(0),
 		WithSubscriberPriority(9),
+		WithIncludeProperties(false),
 	)
 	params := sentSubscribe(t, requestStream).Parameters
 	require.NoError(t, wire.ValidateParameters(wire.ScopeSubscribe, params))
@@ -87,10 +88,11 @@ func TestSubscribeSendsParameters(t *testing.T) {
 		{Type: wire.ParameterTypeObjectDeliveryTimeout, Varint: 300},
 		{Type: wire.ParameterTypeRendezvousTimeout, Varint: 1000},
 		{Type: wire.ParameterTypeSubgroupDeliveryTimeout, Varint: 2000},
-		{Type: wire.ParameterTypeForward, Uint8: 0},
+		{Type: wire.ParameterTypePaused, Uint8: 1},
 		{Type: wire.ParameterTypeSubscriberPriority, Uint8: 9},
 		{Type: wire.ParameterTypeGroupOrder, Uint8: 2},
 		{Type: wire.ParameterTypeNewGroupRequest, Varint: 0},
+		{Type: wire.ParameterTypeIncludeProperties, Uint8: 0},
 	}, params)
 
 	requestStream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
@@ -175,11 +177,11 @@ func TestSubscribeOkInvalidParameterClosesSession(t *testing.T) {
 	result, requestStream := subscribe(t, context.Background(), session, conn)
 	requestStream.feed(encodeControlMessage(t, &wire.SubscribeOk{
 		TrackAlias: 1,
-		Parameters: []wire.Parameter{{Type: wire.ParameterTypeForward, Uint8: 1}},
+		Parameters: []wire.Parameter{{Type: wire.ParameterTypePaused, Uint8: 1}},
 	}))
 	_, err = awaitSubscribe(t, result)
 	assert.Error(t, err)
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeInvalidParameter)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -197,10 +199,43 @@ func TestSubscribeOkUnknownParameterClosesSession(t *testing.T) {
 	}))
 	_, err = awaitSubscribe(t, result)
 	assert.Error(t, err)
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeInvalidParameter)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
+}
+
+func TestPublishStateNotifyInvalidParametersCloseSession(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+	result, stream := subscribe(t, context.Background(), session, conn)
+	stream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
+	_, err = awaitSubscribe(t, result)
+	require.NoError(t, err)
+	stream.feed(encodeControlMessage(t, &wire.PublishStateNotify{
+		Parameters: []wire.Parameter{{Type: wire.ParameterTypeIncludeProperties, Uint8: 1}},
+	}))
+	requireSessionError(t, session, ErrorCodeInvalidParameter)
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestParameterParseErrorCodes(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code ErrorCode
+	}{
+		{wire.ErrParameterTypeOverflow, ErrorCodeDeltaEncodingOverflow},
+		{wire.ErrFilterEndOverflow, ErrorCodeDeltaEncodingOverflow},
+		{wire.ErrUnknownParameter, ErrorCodeInvalidParameter},
+		{wire.ErrUnknownFilterType, ErrorCodeInvalidParameter},
+		{wire.ErrParameterScope, ErrorCodeInvalidParameter},
+	} {
+		got, ok := sessionParseError(tc.err)
+		require.True(t, ok)
+		assert.Equal(t, uint64(tc.code), got.Code)
+	}
 }
 
 func TestIncomingSubscribeDefaults(t *testing.T) {
@@ -233,7 +268,7 @@ func TestIncomingSubscribeParameters(t *testing.T) {
 		wire.Parameter{Type: wire.ParameterTypeObjectDeliveryTimeout, Varint: 300},
 		wire.Parameter{Type: wire.ParameterTypeRendezvousTimeout, Varint: 1000},
 		wire.Parameter{Type: wire.ParameterTypeSubgroupDeliveryTimeout, Varint: 2000},
-		wire.Parameter{Type: wire.ParameterTypeForward, Uint8: 0},
+		wire.Parameter{Type: wire.ParameterTypePaused, Uint8: 1},
 		wire.Parameter{Type: wire.ParameterTypeSubscriberPriority, Uint8: 9},
 		wire.Parameter{Type: wire.ParameterTypeGroupOrder, Uint8: 1},
 		wire.Parameter{Type: wire.ParameterTypeNewGroupRequest, Varint: 12},
@@ -241,6 +276,10 @@ func TestIncomingSubscribeParameters(t *testing.T) {
 	assert.Equal(t, uint8(9), request.SubscriberPriority())
 	assert.Equal(t, GroupOrderAscending, request.GroupOrder())
 	assert.False(t, request.Forward())
+	require.NoError(t, request.Accept())
+	assert.ErrorIs(t, request.SendDatagram(0, 0, 0, false, nil), ErrSubscriptionPaused)
+	_, err = request.OpenSubgroup(0, 0, 0)
+	assert.ErrorIs(t, err, ErrSubscriptionPaused)
 	assert.Equal(t, 2*time.Second, request.SubgroupDeliveryTimeout())
 	assert.Equal(t, 300*time.Millisecond, request.ObjectDeliveryTimeout())
 	assert.Equal(t, time.Second, request.RendezvousTimeout())
@@ -252,10 +291,42 @@ func TestIncomingSubscribeParameters(t *testing.T) {
 	goleak.VerifyNone(t)
 }
 
+func TestIncludePropertiesZero(t *testing.T) {
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	request, stream := acceptSubscribeMessage(t, conn, handler, subscribeMessage(
+		wire.Parameter{Type: wire.ParameterTypeIncludeProperties, Uint8: 0},
+	))
+	require.NoError(t, request.Accept(WithTrackProperties(Property{Type: 2, Value: 7})))
+	ok := requestStreamMessage(t, stream.written()).(*wire.SubscribeOk)
+	assert.Empty(t, ok.Properties)
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestUnsupportedFillAndRangeFiltersRejected(t *testing.T) {
+	for _, p := range []wire.Parameter{
+		{Type: wire.ParameterTypeFillParameters},
+		{Type: wire.ParameterTypeSubgroupFilter, Bytes: []byte{0, 1}},
+	} {
+		conn := newTestConnection(t)
+		session, err := NewSession(conn, "")
+		require.NoError(t, err)
+		_, stream := conn.acceptStreamCapturing(encodeControlMessage(t, subscribeMessage(p)))
+		<-stream.closed
+		msg := requestStreamMessage(t, stream.written()).(*wire.RequestError)
+		assert.Equal(t, uint64(RequestErrorCodeNotSupported), msg.ErrorCode)
+		session.CloseWithError(0, "closing")
+		goleak.VerifyNone(t)
+	}
+}
+
 func TestIncomingSubscribeInvalidParametersCloseSession(t *testing.T) {
 	cases := map[string][]wire.Parameter{
 		"group order out of range": {{Type: wire.ParameterTypeGroupOrder, Uint8: 3}},
-		"forward out of range":     {{Type: wire.ParameterTypeForward, Uint8: 2}},
+		"forward out of range":     {{Type: wire.ParameterTypePaused, Uint8: 2}},
 		"wrong scope":              {{Type: wire.ParameterTypeExpires, Varint: 1}},
 		"duplicate": {
 			{Type: wire.ParameterTypeSubscriberPriority, Uint8: 1},
@@ -271,7 +342,7 @@ func TestIncomingSubscribeInvalidParametersCloseSession(t *testing.T) {
 			require.NoError(t, err)
 
 			conn.acceptStream(encodeControlMessage(t, subscribeMessage(params...)))
-			requireProtocolViolation(t, session)
+			requireSessionError(t, session, ErrorCodeInvalidParameter)
 
 			session.CloseWithError(0, "closing")
 			goleak.VerifyNone(t)

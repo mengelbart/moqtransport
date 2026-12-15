@@ -21,11 +21,13 @@ type Subgroup struct {
 	stream   quic.SendStream
 	appender *wire.Appender
 
-	firstObject  bool
-	lastObjectID uint64
-	minObjectID  uint64
-	open         *ObjectWriter
-	err          error
+	firstObject     bool
+	lastObjectID    uint64
+	minObjectID     uint64
+	maxObjectID     uint64
+	objectIDBounded bool
+	open            *ObjectWriter
+	err             error
 
 	done func()
 }
@@ -98,7 +100,7 @@ func (s *Subgroup) nextObject(objectID uint64) (uint64, error) {
 	if s.open != nil {
 		return 0, errObjectOpen
 	}
-	if objectID < s.minObjectID {
+	if objectID < s.minObjectID || (s.objectIDBounded && objectID > s.maxObjectID) {
 		return 0, ErrOutsideFilter
 	}
 	delta := objectID
