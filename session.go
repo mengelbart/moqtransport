@@ -744,11 +744,6 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 				return
 			}
 		}
-		if params.filter != nil && params.filter.Type == FilterTypeAbsoluteRange &&
-			params.filter.EndGroup == params.filter.Start.Group && params.filter.EndObject < params.filter.Start.Object {
-			s.rejectRequest(stream, m.RequestID, RequestErrorCodeInvalidFilter, "filter end before start")
-			return
-		}
 		if s.handler == nil {
 			return
 		}

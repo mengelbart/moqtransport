@@ -310,7 +310,7 @@ func (r *IncomingSubscribeRequest) sendRequestError(msg *wire.RequestError) {
 // SendDatagram sends one object with a payload as a datagram. Errors from the
 // connection, e.g. a datagram exceeding the maximum size, are returned to the
 // caller so it can fall back to a subgroup. It returns ErrSubscriptionPaused
-// if the subscription is paused.
+// if the subscription is paused. The request must first be accepted.
 func (r *IncomingSubscribeRequest) SendDatagram(groupID, objectID uint64, priority uint8, endOfGroup bool, payload []byte) error {
 	msg := &wire.DatagramObject{
 		GroupID:           groupID,
@@ -324,7 +324,7 @@ func (r *IncomingSubscribeRequest) SendDatagram(groupID, objectID uint64, priori
 
 // SendDatagramStatus sends a status-only object, e.g. end of group or end of
 // track, as a datagram. It returns ErrSubscriptionPaused if the subscription
-// is paused.
+// is paused. The request must first be accepted.
 func (r *IncomingSubscribeRequest) SendDatagramStatus(groupID, objectID uint64, priority uint8, status ObjectStatus) error {
 	if !status.valid() {
 		return errInvalidObjectStatus
@@ -345,13 +345,9 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 		r.lock.Unlock()
 		return errSubscriptionClosed
 	}
-	if r.params.paused {
+	if err := r.checkDelivery(r.delivery.contains(Location{Group: msg.GroupID, Object: msg.ObjectID})); err != nil {
 		r.lock.Unlock()
-		return ErrSubscriptionPaused
-	}
-	if !r.delivery.contains(Location{Group: msg.GroupID, Object: msg.ObjectID}) {
-		r.lock.Unlock()
-		return ErrOutsideFilter
+		return err
 	}
 	msg.TrackAlias = r.trackAlias
 	r.lock.Unlock()
@@ -363,20 +359,17 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 
 // OpenSubgroup opens a data stream for a subgroup of the subscription. Every
 // subgroup must be closed or reset before the subscription can be closed.
-// It returns ErrSubscriptionPaused if the subscription is paused.
+// It returns ErrSubscriptionPaused if the subscription is paused. The request
+// must first be accepted.
 func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, priority uint8) (*Subgroup, error) {
 	r.lock.Lock()
 	if r.closed {
 		r.lock.Unlock()
 		return nil, errSubscriptionClosed
 	}
-	if r.params.paused {
+	if err := r.checkDelivery(r.delivery.containsGroup(groupID)); err != nil {
 		r.lock.Unlock()
-		return nil, ErrSubscriptionPaused
-	}
-	if !r.delivery.containsGroup(groupID) {
-		r.lock.Unlock()
-		return nil, ErrOutsideFilter
+		return nil, err
 	}
 	trackAlias := r.trackAlias
 	minObjectID := r.delivery.minObjectID(groupID)
@@ -409,6 +402,21 @@ func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, prio
 	subgroup.maxObjectID = maxObjectID
 	subgroup.objectIDBounded = objectIDBounded
 	return subgroup, nil
+}
+
+// checkDelivery combines the paused state and location filter. Range filters
+// will add further constraints when supported. The caller holds r.lock.
+func (r *IncomingSubscribeRequest) checkDelivery(inLocationFilter bool) error {
+	if !r.accepted {
+		return errSubscriptionNotAccepted
+	}
+	if r.params.paused {
+		return ErrSubscriptionPaused
+	}
+	if !inLocationFilter {
+		return ErrOutsideFilter
+	}
+	return nil
 }
 
 func (r *IncomingSubscribeRequest) subgroupDone(sg *Subgroup) {
@@ -490,12 +498,12 @@ func (r *IncomingSubscribeRequest) RendezvousTimeout() time.Duration {
 	return r.params.rendezvousTimeout
 }
 
-// Filter returns the subscription filter the subscriber requested and false if
+// LocationFilter returns the location filter the subscriber requested and false if
 // the subscription is unfiltered. Objects outside the filter are refused with
 // ErrOutsideFilter once the request is accepted.
-func (r *IncomingSubscribeRequest) Filter() (SubscriptionFilter, bool) {
+func (r *IncomingSubscribeRequest) LocationFilter() (LocationFilter, bool) {
 	if r.params.filter == nil {
-		return SubscriptionFilter{}, false
+		return LocationFilter{}, false
 	}
 	return *r.params.filter, true
 }
