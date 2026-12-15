@@ -47,7 +47,7 @@ func TestSubscribeParameters(t *testing.T) {
 		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack,
 			moqtransport.WithSubscriberPriority(3),
 			moqtransport.WithGroupOrder(moqtransport.GroupOrderDescending),
-			moqtransport.WithForward(false),
+			moqtransport.WithPaused(true),
 		)
 		require.NoError(t, err)
 		assert.Equal(t, time.Minute, sub.Expires())
@@ -59,7 +59,50 @@ func TestSubscribeParameters(t *testing.T) {
 		r := waitForRequest(t, requests)
 		assert.Equal(t, uint8(3), r.SubscriberPriority())
 		assert.Equal(t, moqtransport.GroupOrderDescending, r.GroupOrder())
-		assert.False(t, r.Forward())
+		assert.True(t, r.Paused())
+	})
+}
+
+func TestPausedSubscribeSendsPublishDone(t *testing.T) {
+	forEachTransport(t, func(t *testing.T, tr transport) {
+		handler, requests := subscribeHandler(t)
+		_, client := setup(t, tr, handler, nil)
+
+		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack, moqtransport.WithPaused(true))
+		require.NoError(t, err)
+		r := waitForRequest(t, requests)
+		require.True(t, r.Paused())
+		require.ErrorIs(t, r.SendDatagram(0, 0, 0, false, []byte("payload")), moqtransport.ErrSubscriptionPaused)
+		require.ErrorIs(t, r.SendDatagramStatus(0, 0, 0, moqtransport.ObjectStatusEndOfTrack), moqtransport.ErrSubscriptionPaused)
+		_, err = r.OpenSubgroup(0, 0, 0)
+		require.ErrorIs(t, err, moqtransport.ErrSubscriptionPaused)
+		require.NoError(t, r.Close(moqtransport.PublishDoneStatusCodeTrackEnded, "done"))
+
+		_, err = sub.ReadObject(testContext(t))
+		var done *moqtransport.PublishDone
+		require.ErrorAs(t, err, &done)
+		assert.Equal(t, moqtransport.PublishDoneStatusCodeTrackEnded, done.StatusCode)
+		assert.Zero(t, done.StreamCount)
+		assert.Equal(t, "done", done.Reason)
+	})
+}
+
+func TestExplicitlyUnpausedSubscribeReceivesObjects(t *testing.T) {
+	forEachTransport(t, func(t *testing.T, tr transport) {
+		handler, requests := subscribeHandler(t)
+		_, client := setup(t, tr, handler, nil)
+
+		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack, moqtransport.WithPaused(false))
+		require.NoError(t, err)
+		r := waitForRequest(t, requests)
+		require.False(t, r.Paused())
+		sg, err := r.OpenSubgroup(0, 0, 0)
+		require.NoError(t, err)
+		writeObject(t, sg, 0, []byte("payload"))
+		require.NoError(t, sg.Close())
+		o, err := sub.ReadObject(testContext(t))
+		require.NoError(t, err)
+		assert.Equal(t, []byte("payload"), readPayload(t, o))
 	})
 }
 
