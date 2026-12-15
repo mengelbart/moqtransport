@@ -12,7 +12,7 @@ import (
 	"go.uber.org/goleak"
 )
 
-func filterParameter(t *testing.T, f SubscriptionFilter) wire.Parameter {
+func filterParameter(t *testing.T, f LocationFilter) wire.Parameter {
 	t.Helper()
 	w, err := f.toWire()
 	require.NoError(t, err)
@@ -20,7 +20,7 @@ func filterParameter(t *testing.T, f SubscriptionFilter) wire.Parameter {
 }
 
 // acceptFiltered delivers a SUBSCRIBE carrying f and accepts it with options.
-func acceptFiltered(t *testing.T, f SubscriptionFilter, options ...AcceptOption) (*IncomingSubscribeRequest, *Session) {
+func acceptFiltered(t *testing.T, f LocationFilter, options ...AcceptOption) (*IncomingSubscribeRequest, *Session) {
 	t.Helper()
 	conn := newTestConnection(t)
 	handler := NewMockHandler(conn.ctrl)
@@ -51,23 +51,30 @@ func requireObjectAllowed(t *testing.T, request *IncomingSubscribeRequest, group
 }
 
 func TestSubscribeSendsFilter(t *testing.T) {
-	for _, f := range []SubscriptionFilter{
-		NextGroupStartFilter(),
-		LargestObjectFilter(),
-		AbsoluteStartFilter(Location{Group: 2, Object: 3}),
-		AbsoluteRangeFilter(Location{Group: 2, Object: 3}, 9),
+	for _, tc := range []struct {
+		filter LocationFilter
+		wire   []byte
+	}{
+		{LocationFilter{Type: FilterTypeNone}, []byte{0}},
+		{NextGroupStartFilter(), []byte{1, 0}},
+		{RelativeStartFilter(3), []byte{1, 3}},
+		{LargestObjectFilter(), []byte{5}},
+		{AbsoluteStartFilter(Location{Group: 2, Object: 3}), []byte{2, 2, 3}},
+		{AbsoluteRangeFilter(Location{Group: 2, Object: 3}, 9), []byte{3, 2, 3, 7}},
+		{AbsoluteObjectRangeFilter(Location{Group: 2, Object: 3}, Location{Group: 9, Object: 4}), []byte{4, 2, 3, 7, 4}},
 	} {
 		conn := newTestConnection(t)
 		session, err := NewSession(conn, "")
 		require.NoError(t, err)
 
-		result, requestStream := subscribe(t, context.Background(), session, conn, WithSubscriptionFilter(f))
+		result, requestStream := subscribe(t, context.Background(), session, conn, WithLocationFilter(tc.filter))
 		params := sentSubscribe(t, requestStream).Parameters
 		data, ok := wire.BytesParameterValue(params, wire.ParameterTypeLocationFilter)
 		require.True(t, ok)
+		assert.Equal(t, tc.wire, data)
 		w, err := wire.ParseLocationFilter(data)
 		require.NoError(t, err)
-		assert.Equal(t, f, filterFromWire(w))
+		assert.Equal(t, tc.filter, filterFromWire(w))
 
 		requestStream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
 		_, err = awaitSubscribe(t, result)
@@ -78,10 +85,10 @@ func TestSubscribeSendsFilter(t *testing.T) {
 	}
 }
 
-func TestSubscriptionFilterValidation(t *testing.T) {
+func TestLocationFilterValidation(t *testing.T) {
 	_, err := AbsoluteRangeFilter(Location{Group: 5}, 4).toWire()
 	assert.ErrorIs(t, err, errInvalidFilter)
-	_, err = SubscriptionFilter{Type: 9}.toWire()
+	_, err = LocationFilter{Type: 9}.toWire()
 	assert.ErrorIs(t, err, errInvalidFilter)
 	_, err = AbsoluteRangeFilter(Location{Group: 5}, 5).toWire()
 	assert.NoError(t, err)
@@ -95,7 +102,7 @@ func TestIncomingSubscribeFilter(t *testing.T) {
 
 	f := AbsoluteRangeFilter(Location{Group: 2, Object: 3}, 9)
 	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage(filterParameter(t, f)))
-	got, ok := request.Filter()
+	got, ok := request.LocationFilter()
 	assert.True(t, ok)
 	assert.Equal(t, f, got)
 
@@ -110,7 +117,7 @@ func TestIncomingSubscribeWithoutFilter(t *testing.T) {
 	require.NoError(t, err)
 
 	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage())
-	_, ok := request.Filter()
+	_, ok := request.LocationFilter()
 	assert.False(t, ok)
 	require.NoError(t, request.Accept())
 	requireObjectAllowed(t, request, 0, 0, true)
@@ -203,7 +210,7 @@ func TestNextGroupStartFilterEnforced(t *testing.T) {
 }
 
 func TestRelativeFilterWithoutLargestObjectStartsAtZero(t *testing.T) {
-	for _, f := range []SubscriptionFilter{LargestObjectFilter(), NextGroupStartFilter()} {
+	for _, f := range []LocationFilter{LargestObjectFilter(), NextGroupStartFilter(), RelativeStartFilter(5)} {
 		request, session := acceptFiltered(t, f)
 		requireObjectAllowed(t, request, 0, 0, true)
 		session.CloseWithError(0, "closing")
@@ -260,6 +267,81 @@ func TestAbsoluteObjectRangeFilterEnforced(t *testing.T) {
 	requireObjectAllowed(t, request, 7, 5, false)
 	assert.ErrorIs(t, request.SendDatagram(7, 5, 0, false, nil), ErrOutsideFilter)
 	assert.NoError(t, request.SendDatagram(7, 4, 0, false, nil))
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestExplicitNoLocationFilter(t *testing.T) {
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage(filterParameter(t, LocationFilter{Type: FilterTypeNone})))
+	_, ok := request.LocationFilter()
+	assert.False(t, ok)
+	require.NoError(t, request.Accept(WithLargestObject(Location{Group: 10, Object: 10})))
+	requireObjectAllowed(t, request, 0, 0, true)
+	assert.NoError(t, request.SendDatagram(100, 5, 0, false, nil))
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestRelativeStartFilterEnforced(t *testing.T) {
+	request, session := acceptFiltered(t, RelativeStartFilter(3), WithLargestObject(Location{Group: 10, Object: 4}))
+	requireOutsideFilter(t, request, 7)
+	requireObjectAllowed(t, request, 8, 0, true)
+	assert.ErrorIs(t, request.SendDatagram(7, 0, 0, false, nil), ErrOutsideFilter)
+	assert.NoError(t, request.SendDatagram(8, 0, 0, false, nil))
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestEmptyAbsoluteObjectRange(t *testing.T) {
+	f := AbsoluteObjectRangeFilter(Location{Group: 5, Object: 3}, Location{Group: 5, Object: 2})
+	request, session := acceptFiltered(t, f, WithLargestObject(Location{Group: 6}))
+	requireOutsideFilter(t, request, 5)
+	assert.ErrorIs(t, request.SendDatagram(5, 3, 0, false, nil), ErrOutsideFilter)
+	select {
+	case <-request.Context().Done():
+		t.Fatal("filter must not end the subscription")
+	default:
+	}
+	require.NoError(t, request.Close(PublishDoneStatusCodeTrackEnded, ""))
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestFilteredSubscriptionBeforeAccept(t *testing.T) {
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage(filterParameter(t, NextGroupStartFilter())))
+	assert.ErrorIs(t, request.SendDatagram(0, 0, 0, false, nil), errSubscriptionNotAccepted)
+	_, err = request.OpenSubgroup(0, 0, 0)
+	assert.ErrorIs(t, err, errSubscriptionNotAccepted)
+	require.NoError(t, request.Accept(WithLargestObject(Location{Group: 1})))
+	assert.ErrorIs(t, request.SendDatagram(1, 0, 0, false, nil), ErrOutsideFilter)
+	assert.NoError(t, request.SendDatagram(2, 0, 0, false, nil))
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestPausedAndLocationFilter(t *testing.T) {
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	request, _ := acceptSubscribeMessage(t, conn, handler, subscribeMessage(
+		wire.Parameter{Type: wire.ParameterTypePaused, Uint8: 1},
+		filterParameter(t, AbsoluteStartFilter(Location{Group: 5})),
+	))
+	require.NoError(t, request.Accept())
+	for _, group := range []uint64{4, 5} {
+		assert.ErrorIs(t, request.SendDatagram(group, 0, 0, false, nil), ErrSubscriptionPaused)
+		_, err := request.OpenSubgroup(group, 0, 0)
+		assert.ErrorIs(t, err, ErrSubscriptionPaused)
+	}
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
 }

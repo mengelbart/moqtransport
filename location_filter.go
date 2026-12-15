@@ -10,18 +10,13 @@ import (
 
 var (
 	// ErrOutsideFilter is returned when a publisher tries to send an object
-	// that does not pass the subscription filter.
-	ErrOutsideFilter = errors.New("object outside of the subscription filter")
+	// that does not pass the location filter.
+	ErrOutsideFilter = errors.New("object outside of the location filter")
 
-	// ErrInvalidRange is retained for compatibility. Subscription filters
-	// ending before the largest object are valid in draft-23.
-	// Deprecated: Accept no longer returns this error.
-	ErrInvalidRange = errors.New("subscription filter end group already published")
-
-	errInvalidFilter = errors.New("invalid subscription filter")
+	errInvalidFilter = errors.New("invalid location filter")
 )
 
-// FilterType selects how a SubscriptionFilter determines its start location.
+// FilterType selects how a LocationFilter determines its start location.
 type FilterType uint64
 
 const (
@@ -35,11 +30,11 @@ const (
 	FilterTypeLargestObject               = FilterTypeNextObject
 )
 
-// A SubscriptionFilter limits the objects a subscription delivers. Start.Group
+// A LocationFilter limits the objects a subscription delivers. Start.Group
 // is a count back from the next group for a relative filter and an absolute
 // location otherwise. EndGroup bounds both range forms; EndObject additionally
 // bounds FilterTypeAbsoluteRange.
-type SubscriptionFilter struct {
+type LocationFilter struct {
 	Type      FilterType
 	Start     Location
 	EndGroup  uint64
@@ -48,37 +43,37 @@ type SubscriptionFilter struct {
 
 // NextGroupStartFilter starts the subscription at the beginning of the group
 // after the largest object.
-func NextGroupStartFilter() SubscriptionFilter {
+func NextGroupStartFilter() LocationFilter {
 	return RelativeStartFilter(0)
 }
 
 // RelativeStartFilter counts groups backwards from the next group.
-func RelativeStartFilter(groups uint64) SubscriptionFilter {
-	return SubscriptionFilter{Type: FilterTypeRelativeStart, Start: Location{Group: groups}}
+func RelativeStartFilter(groups uint64) LocationFilter {
+	return LocationFilter{Type: FilterTypeRelativeStart, Start: Location{Group: groups}}
 }
 
 // LargestObjectFilter starts the subscription right after the largest object.
-func LargestObjectFilter() SubscriptionFilter {
-	return SubscriptionFilter{Type: FilterTypeLargestObject}
+func LargestObjectFilter() LocationFilter {
+	return LocationFilter{Type: FilterTypeLargestObject}
 }
 
 // AbsoluteStartFilter starts the subscription at start.
-func AbsoluteStartFilter(start Location) SubscriptionFilter {
-	return SubscriptionFilter{Type: FilterTypeAbsoluteStart, Start: start}
+func AbsoluteStartFilter(start Location) LocationFilter {
+	return LocationFilter{Type: FilterTypeAbsoluteStart, Start: start}
 }
 
 // AbsoluteRangeFilter delivers the objects from start up to the end of
 // endGroup.
-func AbsoluteRangeFilter(start Location, endGroup uint64) SubscriptionFilter {
-	return SubscriptionFilter{Type: FilterTypeAbsoluteGroupEnd, Start: start, EndGroup: endGroup}
+func AbsoluteRangeFilter(start Location, endGroup uint64) LocationFilter {
+	return LocationFilter{Type: FilterTypeAbsoluteGroupEnd, Start: start, EndGroup: endGroup}
 }
 
 // AbsoluteObjectRangeFilter includes locations from start through end.
-func AbsoluteObjectRangeFilter(start, end Location) SubscriptionFilter {
-	return SubscriptionFilter{Type: FilterTypeAbsoluteRange, Start: start, EndGroup: end.Group, EndObject: end.Object}
+func AbsoluteObjectRangeFilter(start, end Location) LocationFilter {
+	return LocationFilter{Type: FilterTypeAbsoluteRange, Start: start, EndGroup: end.Group, EndObject: end.Object}
 }
 
-func (f SubscriptionFilter) toWire() (wire.LocationFilter, error) {
+func (f LocationFilter) toWire() (wire.LocationFilter, error) {
 	w := wire.LocationFilter{FilterType: uint64(f.Type)}
 	switch f.Type {
 	case FilterTypeNone, FilterTypeNextObject:
@@ -90,9 +85,6 @@ func (f SubscriptionFilter) toWire() (wire.LocationFilter, error) {
 		if f.EndGroup < f.Start.Group {
 			return w, fmt.Errorf("%w: end group %d before start group %d", errInvalidFilter, f.EndGroup, f.Start.Group)
 		}
-		if f.Type == FilterTypeAbsoluteRange && f.EndGroup == f.Start.Group && f.EndObject < f.Start.Object {
-			return w, fmt.Errorf("%w: end object before start object", errInvalidFilter)
-		}
 		w.Start = wire.Location{Group: f.Start.Group, Object: f.Start.Object}
 		w.EndGroupDelta = f.EndGroup - f.Start.Group
 		w.EndObject = f.EndObject
@@ -102,8 +94,8 @@ func (f SubscriptionFilter) toWire() (wire.LocationFilter, error) {
 	return w, nil
 }
 
-func filterFromWire(w wire.LocationFilter) SubscriptionFilter {
-	f := SubscriptionFilter{
+func filterFromWire(w wire.LocationFilter) LocationFilter {
+	f := LocationFilter{
 		Type:  FilterType(w.FilterType),
 		Start: Location{Group: w.Start.Group, Object: w.Start.Object},
 	}
@@ -114,9 +106,10 @@ func filterFromWire(w wire.LocationFilter) SubscriptionFilter {
 	return f
 }
 
-// WithSubscriptionFilter limits the objects the publisher sends for the
-// subscription. Without it, the subscription is unfiltered.
-func WithSubscriptionFilter(f SubscriptionFilter) OutgoingSubscribeRequestOption {
+// WithLocationFilter limits the objects the publisher sends for the
+// subscription. Without it, or with FilterTypeNone, the subscription is
+// unfiltered.
+func WithLocationFilter(f LocationFilter) OutgoingSubscribeRequestOption {
 	return func(r *OutgoingSubscribeRequest) error {
 		w, err := f.toWire()
 		if err != nil {
@@ -141,10 +134,9 @@ type deliveryRange struct {
 	empty         bool
 }
 
-// resolveFilter computes the delivery range of filter, which is nil for an
-// unfiltered subscription. largest is the largest object announced in
+// resolveFilter computes the delivery range of filter. largest is the largest object announced in
 // SUBSCRIBE_OK, or nil if nothing was published yet.
-func resolveFilter(filter *SubscriptionFilter, largest *Location) deliveryRange {
+func resolveFilter(filter *LocationFilter, largest *Location) deliveryRange {
 	if filter == nil {
 		return deliveryRange{}
 	}
@@ -180,6 +172,9 @@ func resolveFilter(filter *SubscriptionFilter, largest *Location) deliveryRange 
 	case FilterTypeAbsoluteGroupEnd:
 		return deliveryRange{start: filter.Start, endGroup: filter.EndGroup, bounded: true}
 	case FilterTypeAbsoluteRange:
+		if filter.EndGroup == filter.Start.Group && filter.EndObject < filter.Start.Object {
+			return deliveryRange{empty: true}
+		}
 		return deliveryRange{start: filter.Start, endGroup: filter.EndGroup, bounded: true, endObject: filter.EndObject, objectBounded: true}
 	}
 	return deliveryRange{start: filter.Start}

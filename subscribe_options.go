@@ -300,7 +300,7 @@ type subscribeParameters struct {
 	newGroupRequest         uint64
 	hasNewGroupRequest      bool
 	includeProperties       bool
-	filter                  *SubscriptionFilter
+	filter                  *LocationFilter
 }
 
 // parseSubscribeParameters validates and reads a SUBSCRIBE parameter list. An
@@ -329,8 +329,10 @@ func parseSubscribeParameters(params []wire.Parameter) (subscribeParameters, err
 		if err != nil {
 			return subscribeParameters{}, err
 		}
-		f := filterFromWire(w)
-		p.filter = &f
+		if w.FilterType != wire.FilterTypeNone {
+			f := filterFromWire(w)
+			p.filter = &f
+		}
 	}
 	return p, nil
 }
