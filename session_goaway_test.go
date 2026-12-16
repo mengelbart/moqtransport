@@ -128,7 +128,7 @@ func TestGoAwayWithURIReceivedByServerClosesSession(t *testing.T) {
 	reader := conn.acceptUniStream(encodeControlMessage(t, setupWithPath("/path")))
 	reader.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
 
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeRoleViolation)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -146,7 +146,7 @@ func TestDuplicateGoAwayClosesSession(t *testing.T) {
 	requireSessionOpen(t, session)
 
 	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeUnexpectedMessage)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -331,7 +331,7 @@ func TestRequestGoAwayReceived(t *testing.T) {
 	requireSessionOpen(t, session)
 
 	requestStream.feed(encodeControlMessage(t, &wire.GoAway{}))
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeUnexpectedMessage)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -360,40 +360,7 @@ func TestRequestGoAwayWithURIReceivedByServerClosesSession(t *testing.T) {
 
 	_, requestStream := subscribe(t, context.Background(), session, conn)
 	requestStream.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
-	requireProtocolViolation(t, session)
-
-	session.CloseWithError(0, "closing")
-	goleak.VerifyNone(t)
-}
-
-func TestOutgoingRequestGoAwaySend(t *testing.T) {
-	conn := newTestConnection(t)
-	session, err := NewSession(conn, "")
-	require.NoError(t, err)
-
-	result, requestStream := subscribe(t, context.Background(), session, conn)
-	requestStream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
-	request, err := awaitSubscribe(t, result)
-	require.NoError(t, err)
-
-	require.NoError(t, request.GoAway("moqt://new", time.Second))
-	assert.ErrorIs(t, request.GoAway("", 0), ErrGoAwaySent)
-
-	require.NoError(t, request.Close())
-	assert.ErrorIs(t, request.GoAway("", 0), ErrRequestClosed)
-
-	session.CloseWithError(0, "closing")
-	goleak.VerifyNone(t)
-}
-
-func TestOutgoingRequestGoAwayWithURIFromClientFails(t *testing.T) {
-	conn := newTestConnectionWithPerspective(t, quic.PerspectiveClient)
-	session, err := NewSession(conn, "")
-	require.NoError(t, err)
-
-	request := subscribeBound(t, session, conn, 1)
-	assert.ErrorIs(t, request.GoAway("moqt://new", 0), ErrGoAwayURIFromClient)
-	require.NoError(t, request.GoAway("", 0))
+	requireSessionError(t, session, ErrorCodeRoleViolation)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -472,50 +439,28 @@ func TestIncomingRequestGoAwayWithoutHandler(t *testing.T) {
 	}))
 	<-requests
 
-	// The first GOAWAY is consumed, only the second one is a violation.
 	reader.feed(encodeControlMessage(t, &wire.GoAway{Timeout: 10}))
-	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
 	requireProtocolViolation(t, session)
 	var sessErr *SessionError
 	require.ErrorAs(t, sessionCloseError(session), &sessErr)
-	assert.Equal(t, "duplicate GOAWAY on request stream", sessErr.Reason)
+	assert.Equal(t, "GOAWAY received by request receiver", sessErr.Reason)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
 }
 
-func TestIncomingRequestGoAwayReceived(t *testing.T) {
+func TestIncomingRequestGoAwayWithURIIsProtocolViolation(t *testing.T) {
+	defer goleak.VerifyNone(t)
 	conn := newTestConnection(t)
 	handler := NewMockHandler(conn.ctrl)
-	requests := make(chan *IncomingSubscribeRequest, 1)
-	handler.EXPECT().HandleSubscribe(gomock.Any()).Do(func(r *IncomingSubscribeRequest) {
-		requests <- r
-	})
+	handler.EXPECT().HandleSubscribe(gomock.Any())
 	session, err := NewSession(conn, "", WithHandler(handler))
 	require.NoError(t, err)
-
+	defer session.CloseWithError(0, "closing")
 	reader := conn.acceptStream(encodeControlMessage(t, &wire.Subscribe{
-		RequestID:      0,
 		TrackNamespace: [][]byte{[]byte("namespace")},
 		TrackName:      []byte("track"),
 	}))
-	request := <-requests
-	received := make(chan goAway, 1)
-	request.OnGoAway(func(uri string, timeout time.Duration) {
-		received <- goAway{uri, timeout}
-	})
-
-	reader.feed(encodeControlMessage(t, &wire.GoAway{Timeout: 10}))
-	assert.Equal(t, goAway{"", 10 * time.Millisecond}, awaitGoAway(t, received))
-	requireSessionOpen(t, session)
-
-	reader.feed(encodeControlMessage(t, &wire.GoAway{}))
+	reader.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
 	requireProtocolViolation(t, session)
-	var sessErr *SessionError
-	require.ErrorAs(t, sessionCloseError(session), &sessErr)
-	assert.Equal(t, "duplicate GOAWAY on request stream", sessErr.Reason)
-	<-request.Context().Done()
-
-	session.CloseWithError(0, "closing")
-	goleak.VerifyNone(t)
 }

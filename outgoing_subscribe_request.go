@@ -7,11 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mengelbart/moqtransport/internal/wire"
-	"github.com/mengelbart/moqtransport/quic"
 )
 
 type OutgoingSubscribeRequestOption func(*OutgoingSubscribeRequest) error
@@ -41,7 +39,6 @@ type OutgoingSubscribeRequest struct {
 	response chan error
 
 	goAwayHandler func(uri string, timeout time.Duration)
-	goAwaySent    atomic.Bool
 
 	parameters []wire.Parameter
 
@@ -115,6 +112,7 @@ func newOutgoingSubscribeRequest(
 // from a goroutine tracked by the session WaitGroup.
 func (r *OutgoingSubscribeRequest) readMessages() {
 	publishDone := false
+	rejected := false
 	defer func() {
 		if !publishDone {
 			r.markClosed()
@@ -125,6 +123,8 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 		if err != nil {
 			if se, ok := sessionParseError(err); ok {
 				r.session.closeWithError(se)
+			} else if errors.Is(err, io.ErrUnexpectedEOF) {
+				r.session.closeOnError(&SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: err.Error()})
 			} else if !errors.Is(err, io.EOF) && !r.isClosed() {
 				r.session.closeOnError(err)
 			}
@@ -133,10 +133,10 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 			}
 			return
 		}
-		if publishDone {
+		if publishDone || rejected {
 			r.session.closeWithError(&SessionError{
-				Code:   uint64(ErrorCodeProtocolViolation),
-				Reason: fmt.Sprintf("%T after PUBLISH_DONE", msg),
+				Code:   uint64(ErrorCodeUnexpectedMessage),
+				Reason: fmt.Sprintf("%T after request termination", msg),
 			})
 			return
 		}
@@ -144,7 +144,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 		case *wire.SubscribeOk:
 			if r.established {
 				r.session.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
+					Code:   uint64(ErrorCodeUnexpectedMessage),
 					Reason: "duplicate SUBSCRIBE_OK",
 				})
 				return
@@ -166,7 +166,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 		case *wire.RequestOk:
 			if !r.established {
 				r.session.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
+					Code:   uint64(ErrorCodeUnexpectedMessage),
 					Reason: "REQUEST_OK before SUBSCRIBE_OK",
 				})
 				return
@@ -175,6 +175,8 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				r.session.closeWithError(parameterViolation(err))
 				return
 			}
+			r.session.closeWithError(&SessionError{Code: uint64(ErrorCodeUnexpectedMessage), Reason: "REQUEST_OK without a request update"})
+			return
 		case *wire.RequestError:
 			if !r.established {
 				reqErr, sessErr := r.session.requestErrorFromWire(msg, false)
@@ -183,22 +185,26 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 					return
 				}
 				r.respond(reqErr)
-				return
+				r.markClosed()
+				rejected = true
+				continue
 			}
+			r.session.closeWithError(&SessionError{Code: uint64(ErrorCodeUnexpectedMessage), Reason: "REQUEST_ERROR without a request update"})
+			return
 		case *wire.PublishStateNotify:
 			if err := wire.ValidateParameters(wire.ScopePublishStateNotify, msg.Parameters); err != nil {
 				r.session.closeWithError(parameterViolation(err))
 				return
 			}
 			r.session.closeWithError(&SessionError{
-				Code:   uint64(ErrorCodeProtocolViolation),
+				Code:   uint64(ErrorCodeUnexpectedMessage),
 				Reason: "PUBLISH_STATE_NOTIFY is not supported",
 			})
 			return
 		case *wire.PublishDone:
 			if !r.established {
 				r.session.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
+					Code:   uint64(ErrorCodeUnexpectedMessage),
 					Reason: "PUBLISH_DONE before SUBSCRIBE_OK",
 				})
 				return
@@ -215,7 +221,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 		case *wire.GoAway:
 			if r.goAwayReceived {
 				r.session.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
+					Code:   uint64(ErrorCodeUnexpectedMessage),
 					Reason: "duplicate GOAWAY on request stream",
 				})
 				return
@@ -230,7 +236,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 			}
 		default:
 			r.session.closeWithError(&SessionError{
-				Code:   uint64(ErrorCodeProtocolViolation),
+				Code:   uint64(ErrorCodeUnexpectedMessage),
 				Reason: fmt.Sprintf("unexpected message type: %T", msg),
 			})
 			return
@@ -404,29 +410,6 @@ func (t *OutgoingSubscribeRequest) push(o *Object) {
 	case t.buffer <- o:
 	case <-t.session.ctx.Done():
 	}
-}
-
-// GoAway sends GOAWAY on the request stream, telling the publisher that the
-// request is being migrated to the session at uri, or to the current session
-// if uri is empty. Only servers may pass a non-empty uri. timeout is announced
-// to the peer as the time the request stays open, zero means no specific
-// timeout. No timer runs, the caller is expected to end the request itself
-// with Close once it migrated.
-func (r *OutgoingSubscribeRequest) GoAway(uri string, timeout time.Duration) error {
-	if uri != "" && r.session.conn.Perspective() == quic.PerspectiveClient {
-		return ErrGoAwayURIFromClient
-	}
-	if r.isClosed() {
-		return r.closeError()
-	}
-	if !r.goAwaySent.CompareAndSwap(false, true) {
-		return ErrGoAwaySent
-	}
-	r.logger.Debug("sending GOAWAY on request stream", "uri", uri, "timeout", timeout)
-	return r.stream.Write(&wire.GoAway{
-		NewSessionURI: uri,
-		Timeout:       uint64(timeout.Milliseconds()),
-	})
 }
 
 func (r *OutgoingSubscribeRequest) Close() error {

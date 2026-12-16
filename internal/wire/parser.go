@@ -13,6 +13,7 @@ import (
 var (
 	ErrLengthMismatch      = errors.New("length mismatch")
 	ErrFieldLengthExceeded = errors.New("field length exceeds maximum")
+	ErrUnexpectedMessage   = errors.New("unexpected message")
 
 	// Errors of data streams and datagrams. They map to the
 	// INVALID_STREAM_HEADER, MALFORMED_OBJECT and DELTA_ENCODING_OVERFLOW
@@ -224,7 +225,7 @@ func (p *Parser) controlMessage(mt uint64) (ControlMessage, error) {
 	default:
 		return nil, fmt.Errorf("stream type carries no control messages: %d", p.streamType)
 	}
-	return nil, fmt.Errorf("unknown control message type: %d", mt)
+	return nil, fmt.Errorf("%w: unknown control message type: %d", ErrUnexpectedMessage, mt)
 }
 
 func (p *Parser) readDataHeader(mt uint64) (ControlMessage, error) {

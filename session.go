@@ -473,7 +473,7 @@ func (s *Session) readDatagrams() {
 				s.closeWithError(se)
 				return
 			}
-			s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("failed to parse datagram: %v", err), Remote: false})
+			s.closeWithError(&SessionError{Code: uint64(ErrorCodeMalformedObject), Reason: fmt.Sprintf("failed to parse datagram: %v", err), Remote: false})
 			return
 		}
 		if msg.IsPadding() {
@@ -509,13 +509,17 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 	br := bufio.NewReader(stream)
 	firstVarint, err := peekFirstVarint(br)
 	if err != nil {
+		if errors.Is(err, io.EOF) && br.Buffered() > 0 {
+			s.closeOnError(&SessionError{Code: uint64(ErrorCodeInvalidStreamHeader), Reason: fmt.Sprintf("truncated stream type: %v", err)})
+			return
+		}
 		s.logger.Error("failed to peek first varint of stream", "streamID", stream.StreamID(), "error", err)
 		stream.Stop(uint32(StreamResetErrorCodeInternal))
 		return
 	}
 	typ, _, err := varint.Parse(firstVarint)
 	if err != nil {
-		s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("failed to parse first varint of stream: %v", err), Remote: false})
+		s.closeWithError(&SessionError{Code: uint64(ErrorCodeInvalidStreamHeader), Reason: fmt.Sprintf("failed to parse first varint of stream: %v", err), Remote: false})
 		return
 	}
 	var streamType wire.StreamType
@@ -539,7 +543,15 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 			s.closeWithError(se)
 			return
 		}
-		s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("failed to parse message: %v", err), Remote: false})
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			code := ErrorCodeInvalidStreamHeader
+			if streamType == wire.StreamTypeControl {
+				code = ErrorCodeMalformedMessage
+			}
+			s.closeOnError(&SessionError{Code: uint64(code), Reason: fmt.Sprintf("failed to parse message: %v", err)})
+		} else {
+			s.closeOnError(err)
+		}
 		return
 	}
 	switch m := msg.(type) {
@@ -561,7 +573,7 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 			MaxControlMessageSize: peerMaxCtrlSize,
 		}
 		if !s.setRemoteControlStream(rcs, path, options) {
-			s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: "duplicate control stream", Remote: false})
+			s.closeWithError(&SessionError{Code: uint64(ErrorCodeUnexpectedMessage), Reason: "duplicate control stream", Remote: false})
 			return
 		}
 		rcs.readMessages()
@@ -584,7 +596,7 @@ func (s *Session) handleUniStream(stream quic.ReceiveStream) {
 		}
 	default:
 		// TODO
-		s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("unexpected message type: %T", m), Remote: false})
+		s.closeWithError(&SessionError{Code: uint64(ErrorCodeUnexpectedMessage), Reason: fmt.Sprintf("unexpected message type: %T", m), Remote: false})
 		return
 	}
 }
@@ -704,6 +716,8 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 	if err != nil {
 		if se, ok := sessionParseError(err); ok {
 			s.closeWithError(se)
+		} else if errors.Is(err, io.ErrUnexpectedEOF) {
+			s.closeOnError(&SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: err.Error()})
 		}
 		stream.Stop(uint32(StreamResetErrorCodeInternal))
 		stream.Reset(uint32(StreamResetErrorCodeInternal))
@@ -781,7 +795,7 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 		}
 		s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "not supported")
 	default:
-		s.closeWithError(&SessionError{Code: uint64(ErrorCodeProtocolViolation), Reason: fmt.Sprintf("unexpected message type: %T", m), Remote: false})
+		s.closeWithError(&SessionError{Code: uint64(ErrorCodeUnexpectedMessage), Reason: fmt.Sprintf("unexpected message type: %T", m), Remote: false})
 		return
 	}
 }
@@ -967,7 +981,7 @@ func (s *Session) Subscribe(
 func (s *Session) validateGoAwayURI(uri string) *SessionError {
 	if uri != "" && s.conn.Perspective() == quic.PerspectiveServer {
 		return &SessionError{
-			Code:   uint64(ErrorCodeProtocolViolation),
+			Code:   uint64(ErrorCodeRoleViolation),
 			Reason: "GOAWAY with new session URI received by server",
 		}
 	}

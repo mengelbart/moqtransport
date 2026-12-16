@@ -60,6 +60,8 @@ func (d *subgroupStream) read(header *wire.SubgroupHeader, parser messageReader)
 			if !errors.Is(err, io.EOF) && !d.isStopped() {
 				if se, ok := sessionParseError(err); ok {
 					err = se
+				} else if errors.Is(err, io.ErrUnexpectedEOF) {
+					err = &SessionError{Code: uint64(ErrorCodeTruncatedObject), Reason: err.Error()}
 				}
 				d.session.closeOnError(err)
 			}
@@ -68,7 +70,7 @@ func (d *subgroupStream) read(header *wire.SubgroupHeader, parser messageReader)
 		o, ok := m.(*wire.SubgroupObject)
 		if !ok {
 			d.session.closeWithError(&SessionError{
-				Code:   uint64(ErrorCodeProtocolViolation),
+				Code:   uint64(ErrorCodeUnexpectedMessage),
 				Reason: fmt.Sprintf("unexpected message type: %T", m),
 			})
 			return
