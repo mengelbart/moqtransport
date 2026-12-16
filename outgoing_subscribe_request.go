@@ -349,6 +349,9 @@ func (r *OutgoingSubscribeRequest) accountStreams() {
 	if r.done == nil {
 		return
 	}
+	if r.done.StreamCount == PublishDoneUnknownStreamCount {
+		return
+	}
 	if r.streamsReceived > r.done.StreamCount {
 		r.session.closeWithError(&SessionError{
 			Code:   uint64(ErrorCodeProtocolViolation),

@@ -60,6 +60,10 @@ type PublishDone struct {
 	StreamCount uint64
 }
 
+// PublishDoneUnknownStreamCount indicates that the publisher could not
+// determine the exact number of data streams it opened.
+const PublishDoneUnknownStreamCount = ^uint64(0)
+
 func (e *PublishDone) Error() string {
 	return fmt.Sprintf("publish done %#x: %s", uint64(e.StatusCode), e.Reason)
 }

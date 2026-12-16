@@ -38,6 +38,7 @@ type IncomingSubscribeRequest struct {
 	name      []byte
 	params    subscribeParameters
 
+	// lock protects subscription state; it is not held across transport I/O.
 	lock        sync.Mutex
 	trackAlias  uint64
 	delivery    deliveryRange
@@ -46,7 +47,9 @@ type IncomingSubscribeRequest struct {
 	goAwaySent  bool
 	streamCount uint64
 	subgroups   map[*Subgroup]struct{}
-	endOnce     sync.Once
+	// openLock serializes OpenSubgroup with Close across stream opening.
+	openLock sync.Mutex
+	endOnce  sync.Once
 }
 
 func newIncomingSubscribeRequest(msg *wire.Subscribe, params subscribeParameters, session *Session, stream *requestStream) *IncomingSubscribeRequest {
@@ -377,6 +380,9 @@ func (r *IncomingSubscribeRequest) sendDatagram(msg *wire.DatagramObject) error 
 // It returns ErrSubscriptionPaused if the subscription is paused. The request
 // must first be accepted.
 func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, priority uint8) (*Subgroup, error) {
+	r.openLock.Lock()
+	defer r.openLock.Unlock()
+
 	r.lock.Lock()
 	if r.closed {
 		r.lock.Unlock()
@@ -396,16 +402,21 @@ func (r *IncomingSubscribeRequest) OpenSubgroup(groupID, subgroupID uint64, prio
 	if err != nil {
 		return nil, err
 	}
+	// Stream Count includes streams that are reset before the subgroup header
+	// is written, because the transport stream has already been opened.
+	r.lock.Lock()
+	if r.streamCount < PublishDoneUnknownStreamCount {
+		r.streamCount++
+	}
+	r.lock.Unlock()
 	var subgroup *Subgroup
 	subgroup, err = newSubgroup(stream, r.session.version, trackAlias, groupID, subgroupID, priority, func() {
 		r.subgroupDone(subgroup)
 	})
-	r.lock.Lock()
-	r.streamCount++
 	if err != nil {
-		r.lock.Unlock()
 		return nil, err
 	}
+	r.lock.Lock()
 	if r.closed {
 		r.lock.Unlock()
 		subgroup.Reset(StreamResetErrorCodeCancelled)
@@ -443,6 +454,9 @@ func (r *IncomingSubscribeRequest) subgroupDone(sg *Subgroup) {
 // Close ends the subscription with PUBLISH_DONE and finishes the request
 // stream. It fails while a subgroup of the subscription is still open.
 func (r *IncomingSubscribeRequest) Close(status PublishDoneStatusCode, reason string) error {
+	r.openLock.Lock()
+	defer r.openLock.Unlock()
+
 	r.lock.Lock()
 	if r.closed {
 		r.lock.Unlock()
