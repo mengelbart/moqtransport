@@ -113,7 +113,8 @@ func WithSubscribeBufferSize(n int) Option {
 
 // WithPublishDoneTimeout sets how long a subscription waits for late data
 // streams after PUBLISH_DONE before its state is dropped. The wait ends early
-// once every stream announced in PUBLISH_DONE has ended.
+// once every stream announced in PUBLISH_DONE has ended, unless the publisher
+// sent the unknown stream count.
 func WithPublishDoneTimeout(d time.Duration) Option {
 	return func(s *Session) error {
 		if d <= 0 {

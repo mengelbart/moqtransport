@@ -3,15 +3,35 @@ package moqtransport
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"testing"
 	"time"
 
 	"github.com/mengelbart/moqtransport/internal/wire"
+	"github.com/mengelbart/moqtransport/quic"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
+
+type failingOpenUniStreamConnection struct {
+	quic.Connection
+	stream quic.SendStream
+}
+
+func (c *failingOpenUniStreamConnection) OpenUniStream() (quic.SendStream, error) {
+	return c.stream, nil
+}
+
+type failingSendStream struct {
+	testSendStream
+	err error
+}
+
+func (s *failingSendStream) Write([]byte) (int, error) {
+	return 0, s.err
+}
 
 func readPublishDone(t *testing.T, stream *capturingStream) *wire.PublishDone {
 	t.Helper()
@@ -67,6 +87,33 @@ func TestIncomingCloseSendsPublishDone(t *testing.T) {
 	_, err = request.OpenSubgroup(3, 0, 0)
 	assert.ErrorIs(t, err, errSubscriptionClosed)
 	assert.ErrorIs(t, request.Close(PublishDoneStatusCodeTrackEnded, ""), errSubscriptionClosed)
+
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestIncomingCloseCountsFailedSubgroupHeader(t *testing.T) {
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+
+	request, requestStream := acceptSubscribe(t, conn, handler)
+	require.NoError(t, request.Accept(NoObjects(), WithTrackAlias(17)))
+
+	writeErr := errors.New("write failed")
+	stream := &failingSendStream{err: writeErr}
+	session.conn = &failingOpenUniStreamConnection{
+		Connection: conn,
+		stream:     stream,
+	}
+
+	_, err = request.OpenSubgroup(0, 0, 0)
+	require.ErrorIs(t, err, writeErr)
+	require.NoError(t, request.Close(PublishDoneStatusCodeTrackEnded, ""))
+
+	assert.Equal(t, uint64(1), readPublishDone(t, requestStream).StreamCount)
+	assert.Equal(t, []uint32{uint32(StreamResetErrorCodeInternal)}, stream.resets)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -263,6 +310,34 @@ func TestPublishDoneTimeoutStopsOpenStreams(t *testing.T) {
 	requirePublishDone(t, request, PublishDoneStatusCodeGoingAway)
 	assert.Equal(t, []uint32{uint32(StreamResetErrorCodeCancelled)}, conn.uniStreamStops())
 	assert.Equal(t, 0, trackCount(session))
+	assert.Nil(t, sessionCloseError(session))
+
+	session.CloseWithError(0, "closing")
+	goleak.VerifyNone(t)
+}
+
+func TestPublishDoneUnknownStreamCountUsesTimeout(t *testing.T) {
+	conn := newTestConnection(t)
+	session, err := NewSession(conn, "", WithPublishDoneTimeout(100*time.Millisecond))
+	require.NoError(t, err)
+
+	request, requestStream := subscribeBoundWithStream(t, session, conn, 17)
+	first := conn.acceptUniStream(encodeDataStream(t, 17, 0, 0, testObject{0, "first"}))
+	assert.Equal(t, []byte("first"), readPayload(t, readObject(t, request)))
+	first.close(io.EOF)
+
+	requestStream.feed(publishDone(t, PublishDoneStatusCodeTrackEnded, PublishDoneUnknownStreamCount))
+
+	second := conn.acceptUniStream(encodeDataStream(t, 17, 1, 0, testObject{0, "second"}))
+	assert.Equal(t, []byte("second"), readPayload(t, readObject(t, request)))
+	second.close(io.EOF)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	_, err = request.ReadObject(ctx)
+	cancel()
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+
+	requirePublishDone(t, request, PublishDoneStatusCodeTrackEnded)
 	assert.Nil(t, sessionCloseError(session))
 
 	session.CloseWithError(0, "closing")
