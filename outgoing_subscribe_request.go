@@ -19,6 +19,11 @@ type OutgoingSubscribeRequestOption func(*OutgoingSubscribeRequest) error
 // session at uri, or the current session if uri is empty. timeout is how long
 // the publisher intends to keep the request open, zero means no specific
 // timeout. f is called from the goroutine reading the request stream.
+// The application is responsible for re-issuing the request and closing the
+// old subscription. When re-issuing on the same session, close the old
+// subscription first. If GOAWAY arrives before Subscribe returns, cancel its
+// context to close the old request. f should return promptly; perform
+// migration in a separate goroutine.
 func WithGoAwayHandler(f func(uri string, timeout time.Duration)) OutgoingSubscribeRequestOption {
 	return func(r *OutgoingSubscribeRequest) error {
 		r.goAwayHandler = f
@@ -59,6 +64,7 @@ type OutgoingSubscribeRequest struct {
 	requestErr error
 	closed     chan struct{}
 	closeOnce  sync.Once
+	endOnce    sync.Once
 
 	// streamsLock guards the data stream accounting. done is the PUBLISH_DONE
 	// received for the subscription, streamsDone is closed once the number of
@@ -125,6 +131,8 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				r.session.closeWithError(se)
 			} else if errors.Is(err, io.ErrUnexpectedEOF) {
 				r.session.closeOnError(&SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: err.Error()})
+			} else if r.goAwayReceived {
+				r.dropState()
 			} else if !errors.Is(err, io.EOF) && !r.isClosed() {
 				r.session.closeOnError(err)
 			}
@@ -210,6 +218,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				return
 			}
 			publishDone = true
+			r.endRequest()
 			r.setPublishDone(&PublishDone{
 				StatusCode:  PublishDoneStatusCode(msg.StatusCode).normalize(),
 				Reason:      msg.ErrorReason,
@@ -232,7 +241,7 @@ func (r *OutgoingSubscribeRequest) readMessages() {
 				return
 			}
 			if r.goAwayHandler != nil {
-				r.goAwayHandler(msg.NewSessionURI, time.Duration(msg.Timeout)*time.Millisecond)
+				r.goAwayHandler(msg.NewSessionURI, millis(msg.Timeout))
 			}
 		default:
 			r.session.closeWithError(&SessionError{
@@ -295,7 +304,14 @@ func (r *OutgoingSubscribeRequest) respond(err error) {
 }
 
 func (r *OutgoingSubscribeRequest) markClosed() {
-	r.closeOnce.Do(func() { close(r.closed) })
+	r.closeOnce.Do(func() {
+		r.endRequest()
+		close(r.closed)
+	})
+}
+
+func (r *OutgoingSubscribeRequest) endRequest() {
+	r.endOnce.Do(r.session.requestEnded)
 }
 
 func (r *OutgoingSubscribeRequest) addSubgroupStream(s *subgroupStream) {

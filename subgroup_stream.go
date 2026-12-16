@@ -57,6 +57,11 @@ func (d *subgroupStream) read(header *wire.SubgroupHeader, parser messageReader)
 	for {
 		m, err := parser.Read()
 		if err != nil {
+			var streamErr *quic.StreamError
+			if errors.As(err, &streamErr) && streamErr.Remote && streamErr.Code == uint64(StreamResetErrorCodeGoingAway) {
+				d.session.logger.Debug("subgroup reset by peer going away", "error", err)
+				return
+			}
 			if !errors.Is(err, io.EOF) && !d.isStopped() {
 				if se, ok := sessionParseError(err); ok {
 					err = se

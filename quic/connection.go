@@ -102,6 +102,16 @@ type SendStream interface {
 
 var ErrDatagramSupportDisabled = errors.New("datagram support disabled")
 
+// StreamError reports a stream reset while preserving the transport error.
+type StreamError struct {
+	Code   uint64
+	Remote bool
+	Err    error
+}
+
+func (e *StreamError) Error() string { return e.Err.Error() }
+func (e *StreamError) Unwrap() error { return e.Err }
+
 // Connection is the interface of a QUIC/WebTransport connection. New Transports
 // expect an implementation of this interface as the underlying connection.
 // Implementations based on quic-go and webtransport-go are provided in quicgo

@@ -3,6 +3,7 @@ package moqtransport
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -463,4 +464,136 @@ func TestIncomingRequestGoAwayWithURIIsProtocolViolation(t *testing.T) {
 	}))
 	reader.feed(encodeControlMessage(t, &wire.GoAway{NewSessionURI: "moqt://new"}))
 	requireProtocolViolation(t, session)
+}
+
+func TestGoAwayTimeoutWithOpenRequests(t *testing.T) {
+	for _, outgoing := range []bool{false, true} {
+		name := "incoming"
+		if outgoing {
+			name = "outgoing"
+		}
+		t.Run(name, func(t *testing.T) {
+			defer goleak.VerifyNone(t)
+			conn := newTestConnection(t)
+			handler := NewMockHandler(conn.ctrl)
+			session, err := NewSession(conn, "", WithHandler(handler))
+			require.NoError(t, err)
+			defer session.CloseWithError(0, "closing")
+
+			if outgoing {
+				subscribeBound(t, session, conn, 1)
+			} else {
+				acceptSubscribe(t, conn, handler)
+			}
+			require.NoError(t, session.GoAway("", 30*time.Millisecond))
+			requireSessionError(t, session, ErrorCodeGoAwayTimeout)
+		})
+	}
+}
+
+func TestGoAwayTimeoutAfterRequestEnds(t *testing.T) {
+	for _, outgoing := range []bool{false, true} {
+		name := "incoming"
+		if outgoing {
+			name = "outgoing"
+		}
+		t.Run(name, func(t *testing.T) {
+			defer goleak.VerifyNone(t)
+			conn := newTestConnection(t)
+			handler := NewMockHandler(conn.ctrl)
+			session, err := NewSession(conn, "", WithHandler(handler))
+			require.NoError(t, err)
+			defer session.CloseWithError(0, "closing")
+
+			if outgoing {
+				request := subscribeBound(t, session, conn, 1)
+				require.NoError(t, session.GoAway("", 30*time.Millisecond))
+				require.NoError(t, request.Close())
+			} else {
+				request, _ := acceptSubscribe(t, conn, handler)
+				require.NoError(t, session.GoAway("", 30*time.Millisecond))
+				request.Reject(RequestErrorCodeGoingAway, "gone")
+			}
+			time.Sleep(60 * time.Millisecond)
+			requireSessionOpen(t, session)
+		})
+	}
+}
+
+func TestIncomingRequestGoAwayTimeout(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	defer session.CloseWithError(0, "closing")
+
+	request, _ := acceptSubscribe(t, conn, handler)
+	require.NoError(t, request.Accept(NoObjects()))
+	_, err = request.OpenSubgroup(0, 0, 0)
+	require.NoError(t, err)
+	require.NoError(t, request.GoAway("", 30*time.Millisecond))
+	requireContextDone(t, request.Context())
+	assert.Equal(t, []uint32{uint32(StreamResetErrorCodeGoingAway)}, conn.bidiStreamResets())
+	assert.Equal(t, []uint32{uint32(StreamResetErrorCodeGoingAway)}, conn.uniStreamResets())
+	assert.ErrorIs(t, request.Close(PublishDoneStatusCodeGoingAway, ""), errSubscriptionClosed)
+	requireSessionOpen(t, session)
+}
+
+func TestIncomingRequestGoAwayTimeoutCancelled(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	defer session.CloseWithError(0, "closing")
+
+	request, _ := acceptSubscribe(t, conn, handler)
+	require.NoError(t, request.GoAway("", 30*time.Millisecond))
+	request.Reject(RequestErrorCodeGoingAway, "gone")
+	time.Sleep(60 * time.Millisecond)
+	assert.Empty(t, conn.bidiStreamResets())
+	requireSessionOpen(t, session)
+}
+
+func TestGoAwayZeroAndNegativeTimeout(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	conn := newTestConnection(t)
+	handler := NewMockHandler(conn.ctrl)
+	session, err := NewSession(conn, "", WithHandler(handler))
+	require.NoError(t, err)
+	defer session.CloseWithError(0, "closing")
+
+	request, _ := acceptSubscribe(t, conn, handler)
+	require.Error(t, request.GoAway("", -time.Millisecond))
+	require.Error(t, session.GoAway("", -time.Millisecond))
+	require.NoError(t, request.GoAway("", 0))
+	require.NoError(t, session.GoAway("", 0))
+	time.Sleep(60 * time.Millisecond)
+	requireSessionOpen(t, session)
+	assert.NoError(t, request.Context().Err())
+	assert.Empty(t, conn.bidiStreamResets())
+}
+
+func TestRequestGoAwayThenStreamFIN(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	conn := newTestConnectionWithPerspective(t, quic.PerspectiveClient)
+	session, err := NewSession(conn, "")
+	require.NoError(t, err)
+	defer session.CloseWithError(0, "closing")
+
+	received := make(chan goAway, 1)
+	result, stream := subscribe(t, context.Background(), session, conn, WithGoAwayHandler(func(uri string, timeout time.Duration) {
+		received <- goAway{uri, timeout}
+	}))
+	stream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 1}))
+	request, err := awaitSubscribe(t, result)
+	require.NoError(t, err)
+	stream.feed(encodeControlMessage(t, &wire.GoAway{}))
+	awaitGoAway(t, received)
+	stream.close(io.EOF)
+	_, err = request.ReadObject(context.Background())
+	require.ErrorIs(t, err, ErrRequestClosed)
+	assert.False(t, hasTrackAlias(session, 1))
+	requireSessionOpen(t, session)
 }
