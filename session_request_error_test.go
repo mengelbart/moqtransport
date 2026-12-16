@@ -301,8 +301,8 @@ func TestRequestOkBeforeSubscribeOkClosesSession(t *testing.T) {
 	requestStream.feed(encodeControlMessage(t, &wire.RequestOk{}))
 
 	_, err = awaitSubscribe(t, result)
-	assert.ErrorIs(t, err, &SessionError{Code: uint64(ErrorCodeProtocolViolation)})
-	requireProtocolViolation(t, session)
+	assert.ErrorIs(t, err, &SessionError{Code: uint64(ErrorCodeUnexpectedMessage)})
+	requireSessionError(t, session, ErrorCodeUnexpectedMessage)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -315,7 +315,7 @@ func TestDuplicateSubscribeOkClosesSession(t *testing.T) {
 
 	_, requestStream := subscribeBoundWithStream(t, session, conn, 17)
 	requestStream.feed(encodeControlMessage(t, &wire.SubscribeOk{TrackAlias: 18}))
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeUnexpectedMessage)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)

@@ -129,7 +129,7 @@ func TestDuplicateControlStreamClosesSession(t *testing.T) {
 		return sessionCloseError(session) != nil
 	}, time.Second, time.Millisecond)
 
-	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(ErrorCodeProtocolViolation)})
+	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(ErrorCodeUnexpectedMessage)})
 	assert.Same(t, accepted, acceptedControlStream(session))
 	options, ready := session.PeerSetupOptions()
 	assert.True(t, ready)
@@ -196,7 +196,7 @@ func TestDuplicateRequestIDClosesSession(t *testing.T) {
 	goleak.VerifyNone(t)
 }
 
-func TestControlStreamFINClosesSessionWithProtocolViolation(t *testing.T) {
+func TestControlStreamFINClosesSession(t *testing.T) {
 	conn := newTestConnection(t)
 	session, err := NewSession(conn, "")
 	require.NoError(t, err)
@@ -210,7 +210,7 @@ func TestControlStreamFINClosesSessionWithProtocolViolation(t *testing.T) {
 		return sessionCloseError(session) != nil
 	}, time.Second, time.Millisecond)
 
-	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(ErrorCodeProtocolViolation)})
+	assert.ErrorIs(t, sessionCloseError(session), &SessionError{Code: uint64(ErrorCodeClosedControlStream)})
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)

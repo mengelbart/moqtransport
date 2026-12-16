@@ -99,28 +99,3 @@ func TestRequestGoAway(t *testing.T) {
 		assert.NoError(t, client.Context().Err())
 	})
 }
-
-func TestSubscriberRequestGoAway(t *testing.T) {
-	forEachTransport(t, func(t *testing.T, tr transport) {
-		received := make(chan goAway, 1)
-		handler := &testHandler{
-			onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-				r.OnGoAway(func(uri string, timeout time.Duration) {
-					received <- goAway{uri, timeout}
-				})
-				assert.NoError(t, r.Accept(moqtransport.NoObjects()))
-			},
-		}
-		server, client := setup(t, tr, handler, nil)
-
-		sub, err := client.Subscribe(testContext(t), testNamespace, testTrack)
-		require.NoError(t, err)
-
-		require.ErrorIs(t, sub.GoAway("https://example.com/moq", 0), moqtransport.ErrGoAwayURIFromClient)
-		require.NoError(t, sub.GoAway("", 250*time.Millisecond))
-		assert.Equal(t, goAway{"", 250 * time.Millisecond}, waitForGoAway(t, received))
-
-		assert.NoError(t, server.Context().Err())
-		assert.NoError(t, client.Context().Err())
-	})
-}

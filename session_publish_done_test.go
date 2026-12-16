@@ -295,8 +295,8 @@ func TestPublishDoneBeforeSubscribeOkClosesSession(t *testing.T) {
 	requestStream.feed(publishDone(t, PublishDoneStatusCodeTrackEnded, 0))
 
 	_, err = awaitSubscribe(t, result)
-	assert.ErrorIs(t, err, &SessionError{Code: uint64(ErrorCodeProtocolViolation)})
-	requireProtocolViolation(t, session)
+	assert.ErrorIs(t, err, &SessionError{Code: uint64(ErrorCodeUnexpectedMessage)})
+	requireSessionError(t, session, ErrorCodeUnexpectedMessage)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)
@@ -310,7 +310,7 @@ func TestMessageAfterPublishDoneClosesSession(t *testing.T) {
 	_, requestStream := subscribeBoundWithStream(t, session, conn, 17)
 	requestStream.feed(publishDone(t, PublishDoneStatusCodeTrackEnded, 1))
 	requestStream.feed(publishDone(t, PublishDoneStatusCodeTrackEnded, 1))
-	requireProtocolViolation(t, session)
+	requireSessionError(t, session, ErrorCodeUnexpectedMessage)
 
 	session.CloseWithError(0, "closing")
 	goleak.VerifyNone(t)

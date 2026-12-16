@@ -34,25 +34,25 @@ func (s *remoteControlStream) readMessages() {
 	for {
 		msg, err := s.r.Read()
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				s.s.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
-					Reason: "control stream closed",
-				})
-				return
-			}
 			if se, ok := sessionParseError(err); ok {
 				s.s.closeWithError(se)
 				return
 			}
-			s.s.closeOnError(err)
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				s.s.closeWithError(&SessionError{
+					Code:   uint64(ErrorCodeMalformedMessage),
+					Reason: err.Error(),
+				})
+				return
+			}
+			s.s.closeOnError(&SessionError{Code: uint64(ErrorCodeClosedControlStream), Reason: fmt.Sprintf("control stream closed: %v", err)})
 			return
 		}
 		switch msg := msg.(type) {
 		case *wire.GoAway:
 			if s.goAwayReceived {
 				s.s.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
+					Code:   uint64(ErrorCodeUnexpectedMessage),
 					Reason: "duplicate GOAWAY on control stream",
 				})
 				return
@@ -64,7 +64,7 @@ func (s *remoteControlStream) readMessages() {
 			}
 		default:
 			s.s.closeWithError(&SessionError{
-				Code:   uint64(ErrorCodeProtocolViolation),
+				Code:   uint64(ErrorCodeUnexpectedMessage),
 				Reason: fmt.Sprintf("unexpected control message type: %T", msg),
 			})
 			return

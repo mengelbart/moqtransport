@@ -38,18 +38,14 @@ type IncomingSubscribeRequest struct {
 	name      []byte
 	params    subscribeParameters
 
-	lock          sync.Mutex
-	trackAlias    uint64
-	delivery      deliveryRange
-	accepted      bool
-	closed        bool
-	goAwaySent    bool
-	streamCount   uint64
-	subgroups     map[*Subgroup]struct{}
-	goAwayHandler func(uri string, timeout time.Duration)
-
-	// goAwayReceived is only touched from readMessages.
-	goAwayReceived bool
+	lock        sync.Mutex
+	trackAlias  uint64
+	delivery    deliveryRange
+	accepted    bool
+	closed      bool
+	goAwaySent  bool
+	streamCount uint64
+	subgroups   map[*Subgroup]struct{}
 }
 
 func newIncomingSubscribeRequest(msg *wire.Subscribe, params subscribeParameters, session *Session, stream *requestStream) *IncomingSubscribeRequest {
@@ -79,6 +75,8 @@ func (r *IncomingSubscribeRequest) readMessages() {
 		if err != nil {
 			if se, ok := sessionParseError(err); ok {
 				r.session.closeWithError(se)
+			} else if errors.Is(err, io.ErrUnexpectedEOF) {
+				r.session.closeOnError(&SessionError{Code: uint64(ErrorCodeMalformedMessage), Reason: err.Error()})
 			} else if !errors.Is(err, io.EOF) {
 				r.cancelled(err)
 			}
@@ -92,27 +90,20 @@ func (r *IncomingSubscribeRequest) readMessages() {
 			}
 			// TODO
 		case *wire.GoAway:
-			if r.goAwayReceived {
-				r.session.closeWithError(&SessionError{
-					Code:   uint64(ErrorCodeProtocolViolation),
-					Reason: "duplicate GOAWAY on request stream",
-				})
-				return
-			}
-			r.goAwayReceived = true
-			if err := r.session.validateGoAwayURI(msg.NewSessionURI); err != nil {
-				r.session.closeWithError(err)
-				return
-			}
-			r.lock.Lock()
-			handler := r.goAwayHandler
-			r.lock.Unlock()
-			if handler != nil {
-				handler(msg.NewSessionURI, time.Duration(msg.Timeout)*time.Millisecond)
-			}
-		default:
 			r.session.closeWithError(&SessionError{
 				Code:   uint64(ErrorCodeProtocolViolation),
+				Reason: "GOAWAY received by request receiver",
+			})
+			return
+		case *wire.PublishStateNotify:
+			r.session.closeWithError(&SessionError{
+				Code:   uint64(ErrorCodeRoleViolation),
+				Reason: "PUBLISH_STATE_NOTIFY received by publisher",
+			})
+			return
+		default:
+			r.session.closeWithError(&SessionError{
+				Code:   uint64(ErrorCodeUnexpectedMessage),
 				Reason: fmt.Sprintf("unexpected message type: %T", msg),
 			})
 			return
@@ -186,16 +177,6 @@ func (r *IncomingSubscribeRequest) TrackAlias() uint64 {
 	r.lock.Lock()
 	defer r.lock.Unlock()
 	return r.trackAlias
-}
-
-// OnGoAway registers f to be called when the subscriber sends GOAWAY on the
-// request stream, announcing that it is migrating the request elsewhere. f is
-// called from the goroutine reading the request stream. A GOAWAY received
-// before OnGoAway was called is not delivered.
-func (r *IncomingSubscribeRequest) OnGoAway(f func(uri string, timeout time.Duration)) {
-	r.lock.Lock()
-	defer r.lock.Unlock()
-	r.goAwayHandler = f
 }
 
 // Context is cancelled once the subscription ended, either by Close, Reject or
