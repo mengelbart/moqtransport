@@ -223,7 +223,7 @@ func subscribeHandler(t *testing.T) (moqtransport.Handler, <-chan *moqtransport.
 	requests := make(chan *moqtransport.IncomingSubscribeRequest, 1)
 	return &testHandler{
 		onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-			assert.NoError(t, r.Accept())
+			assert.NoError(t, r.Accept(moqtransport.NoObjects()))
 			requests <- r
 		},
 	}, requests

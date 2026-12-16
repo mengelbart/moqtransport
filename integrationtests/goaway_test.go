@@ -108,7 +108,7 @@ func TestSubscriberRequestGoAway(t *testing.T) {
 				r.OnGoAway(func(uri string, timeout time.Duration) {
 					received <- goAway{uri, timeout}
 				})
-				assert.NoError(t, r.Accept())
+				assert.NoError(t, r.Accept(moqtransport.NoObjects()))
 			},
 		}
 		server, client := setup(t, tr, handler, nil)

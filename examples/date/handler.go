@@ -30,15 +30,19 @@ func (h *handler) HandleSubscribe(r *moqtransport.IncomingSubscribeRequest) {
 		r.Reject(moqtransport.RequestErrorCodeDoesNotExist, "unknown track")
 		return
 	}
-	if err := r.Accept(); err != nil {
+	h.endpoint.lock.Lock()
+	defer h.endpoint.lock.Unlock()
+	state := moqtransport.NoObjects()
+	if h.endpoint.largestObject != nil {
+		state = moqtransport.LargestObject(*h.endpoint.largestObject)
+	}
+	if err := r.Accept(state); err != nil {
 		log.Printf("failed to accept subscription: %v", err)
 		return
 	}
 
 	log.Printf("sessionNr: %d accepted subscription for %v--%v", h.sessionID, strings.Join(ns, "/"), string(r.Name()))
-	h.endpoint.lock.Lock()
 	h.endpoint.publishers[r] = struct{}{}
-	h.endpoint.lock.Unlock()
 }
 
 func tupleToStringList(tuple [][]byte) []string {

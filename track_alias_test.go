@@ -53,9 +53,9 @@ func TestAcceptAllocatesTrackAliases(t *testing.T) {
 	require.NoError(t, err)
 
 	a, streamA := acceptSubscribeMessage(t, conn, handler, subscribeTo(0, "a"))
-	require.NoError(t, a.Accept())
+	require.NoError(t, a.Accept(NoObjects()))
 	b, streamB := acceptSubscribeMessage(t, conn, handler, subscribeTo(2, "b"))
-	require.NoError(t, b.Accept())
+	require.NoError(t, b.Accept(NoObjects()))
 	assert.NotEqual(t, a.TrackAlias(), b.TrackAlias())
 
 	okA, ok := requestStreamMessage(t, streamA.written()).(*wire.SubscribeOk)
@@ -67,7 +67,7 @@ func TestAcceptAllocatesTrackAliases(t *testing.T) {
 
 	require.NoError(t, a.Close(PublishDoneStatusCodeTrackEnded, ""))
 	again, _ := acceptSubscribeMessage(t, conn, handler, subscribeTo(4, "a"))
-	require.NoError(t, again.Accept())
+	require.NoError(t, again.Accept(NoObjects()))
 	assert.Equal(t, a.TrackAlias(), again.TrackAlias())
 
 	session.CloseWithError(0, "closing")
@@ -81,13 +81,13 @@ func TestAcceptWithTrackAliasInUseFails(t *testing.T) {
 	require.NoError(t, err)
 
 	a, _ := acceptSubscribeMessage(t, conn, handler, subscribeTo(0, "a"))
-	require.NoError(t, a.Accept())
+	require.NoError(t, a.Accept(NoObjects()))
 
 	b, streamB := acceptSubscribeMessage(t, conn, handler, subscribeTo(2, "b"))
-	assert.ErrorIs(t, b.Accept(WithTrackAlias(a.TrackAlias())), errTrackAliasInUse)
+	assert.ErrorIs(t, b.Accept(NoObjects(), WithTrackAlias(a.TrackAlias())), errTrackAliasInUse)
 	assert.Empty(t, streamB.written())
 
-	require.NoError(t, b.Accept(WithTrackAlias(a.TrackAlias()+10)))
+	require.NoError(t, b.Accept(NoObjects(), WithTrackAlias(a.TrackAlias()+10)))
 	assert.Equal(t, a.TrackAlias()+10, b.TrackAlias())
 
 	session.CloseWithError(0, "closing")

@@ -121,16 +121,24 @@ func (r *IncomingSubscribeRequest) readMessages() {
 }
 
 // Accept answers the request with SUBSCRIBE_OK. The track alias is the one the
-// session allocated for the track unless WithTrackAlias sets one.
-func (r *IncomingSubscribeRequest) Accept(options ...AcceptOption) error {
+// session allocated for the track unless WithTrackAlias sets one. The caller
+// state must reflect the track's publication state at acceptance, including
+// objects published or received on other sessions.
+func (r *IncomingSubscribeRequest) Accept(state PublicationState, options ...AcceptOption) error {
 	var c acceptConfig
+	if state.hasLargest {
+		c.msg.Parameters = append(c.msg.Parameters, wire.Parameter{
+			Type:     wire.ParameterTypeLargestObject,
+			Location: wire.Location{Group: state.largest.Group, Object: state.largest.Object},
+		})
+	}
 	for _, opt := range options {
 		if err := opt(&c); err != nil {
 			return err
 		}
-		if !r.params.includeProperties {
-			c.msg.Properties = nil
-		}
+	}
+	if !r.params.includeProperties {
+		c.msg.Properties = nil
 	}
 	if err := r.markAccepted(&c); err != nil {
 		return err

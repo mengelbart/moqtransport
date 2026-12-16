@@ -374,17 +374,25 @@ func WithExpires(d time.Duration) AcceptOption {
 	}
 }
 
-// WithLargestObject tells the subscriber the largest location published in
-// the track so far. A publisher that has published objects in the track must
-// set it.
-func WithLargestObject(l Location) AcceptOption {
-	return func(c *acceptConfig) error {
-		c.msg.Parameters = setParameter(c.msg.Parameters, wire.Parameter{
-			Type:     wire.ParameterTypeLargestObject,
-			Location: wire.Location{Group: l.Group, Object: l.Object},
-		})
-		return nil
+// PublicationState describes the track's published or received objects.
+// Its zero value represents a track with no objects.
+type PublicationState struct {
+	largest    Location
+	hasLargest bool
+}
+
+// LargestObject declares the largest location published or received in the
+// track, including objects on other sessions and objects still arriving.
+func LargestObject(l Location) PublicationState {
+	return PublicationState{
+		largest:    l,
+		hasLargest: true,
 	}
+}
+
+// NoObjects declares that no object has been published or received in the track.
+func NoObjects() PublicationState {
+	return PublicationState{}
 }
 
 // WithTrackProperties sets the track properties sent in SUBSCRIBE_OK.
