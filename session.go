@@ -178,6 +178,9 @@ type Session struct {
 
 	goAwaySent atomic.Bool
 
+	requestsLock sync.Mutex
+	openRequests int
+
 	controlStreamLock   sync.Mutex
 	remoteControlStream *remoteControlStream
 	localControlStream  *localControlStream
@@ -730,10 +733,19 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 			stream.Reset(uint32(StreamResetErrorCodeInternal))
 			return
 		}
+		s.requestsLock.Lock()
 		if s.goAwaySent.Load() {
+			s.requestsLock.Unlock()
 			s.rejectRequest(stream, requestID, RequestErrorCodeGoingAway, "going away")
 			return
 		}
+		s.openRequests++
+		s.requestsLock.Unlock()
+		defer func() {
+			if _, ok := msg.(*wire.Subscribe); !ok {
+				s.requestEnded()
+			}
+		}()
 	}
 
 	switch m := msg.(type) {
@@ -746,6 +758,7 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 	case *wire.Subscribe:
 		params, err := parseSubscribeParameters(m.Parameters)
 		if err != nil {
+			s.requestEnded()
 			s.closeWithError(parameterViolation(err))
 			return
 		}
@@ -754,11 +767,13 @@ func (s *Session) handleBidiStream(stream quic.Stream) {
 			case wire.ParameterTypeFillParameters, wire.ParameterTypeSubgroupFilter,
 				wire.ParameterTypeObjectIDFilter, wire.ParameterTypePriorityFilter,
 				wire.ParameterTypeObjectPropertyFilter:
+				s.requestEnded()
 				s.rejectRequest(stream, m.RequestID, RequestErrorCodeNotSupported, "fill and range filters are not supported")
 				return
 			}
 		}
 		if s.handler == nil {
+			s.requestEnded()
 			return
 		}
 		request := newIncomingSubscribeRequest(m, params, s, &requestStream{parser, s.newAppender(stream), stream, stream})
@@ -950,13 +965,19 @@ func (s *Session) Subscribe(
 		return nil, err
 	}
 
+	s.requestsLock.Lock()
+	s.openRequests++
+	s.requestsLock.Unlock()
 	request, err := newOutgoingSubscribeRequest(requestID, s, rs, namespace, []byte(name), options...)
 	if err != nil {
+		s.requestEnded()
 		rs.cancel(StreamResetErrorCodeCancelled)
 		return nil, err
 	}
 
 	if err := s.goTracked(request.readMessages); err != nil {
+		request.markClosed()
+		rs.cancel(StreamResetErrorCodeCancelled)
 		return nil, err
 	}
 
@@ -995,7 +1016,7 @@ func (s *Session) onGoAway(msg *wire.GoAway) *SessionError {
 		return err
 	}
 	if s.handler != nil {
-		s.handler.HandleGoAway(msg.NewSessionURI, time.Duration(msg.Timeout)*time.Millisecond)
+		s.handler.HandleGoAway(msg.NewSessionURI, millis(msg.Timeout))
 	}
 	return nil
 }
@@ -1003,13 +1024,16 @@ func (s *Session) onGoAway(msg *wire.GoAway) *SessionError {
 // GoAway sends GOAWAY on the control stream to tell the peer that the session
 // is going to be closed. Only servers may pass a non-empty uri, it names the
 // session the peer should migrate to. timeout is announced to the peer as the
-// time the session will stay open, zero means no specific timeout. No timer
-// runs, the caller is expected to close the session with
-// ErrorCodeGoAwayTimeout itself once the timeout expired. Requests arriving
-// after GoAway are rejected with REQUEST_ERROR GOING_AWAY.
+// time the session will stay open, truncated to milliseconds; zero means no
+// specific timeout. After a nonzero timeout, the session is closed with
+// GOAWAY_TIMEOUT if requests remain
+// open. Requests arriving after GoAway are rejected with REQUEST_ERROR GOING_AWAY.
 func (s *Session) GoAway(uri string, timeout time.Duration) error {
 	if uri != "" && s.conn.Perspective() == quic.PerspectiveClient {
 		return ErrGoAwayURIFromClient
+	}
+	if timeout < 0 {
+		return fmt.Errorf("GOAWAY timeout must not be negative: %v", timeout)
 	}
 	s.closeLock.Lock()
 	if s.closeErr != nil {
@@ -1018,9 +1042,12 @@ func (s *Session) GoAway(uri string, timeout time.Duration) error {
 	}
 	s.closeLock.Unlock()
 
+	s.requestsLock.Lock()
 	if !s.goAwaySent.CompareAndSwap(false, true) {
+		s.requestsLock.Unlock()
 		return ErrGoAwaySent
 	}
+	s.requestsLock.Unlock()
 	s.logger.Debug("sending GOAWAY", "uri", uri, "timeout", timeout)
 	err := s.localControlStream.write(s.ctx, &wire.GoAway{
 		NewSessionURI: uri,
@@ -1029,5 +1056,30 @@ func (s *Session) GoAway(uri string, timeout time.Duration) error {
 	if err != nil && !errors.Is(err, wire.ErrControlMessageTooLarge) {
 		s.closeOnError(err)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if ms := timeout.Milliseconds(); ms > 0 {
+		deadline := time.Now().Add(time.Duration(ms) * time.Millisecond)
+		return s.goTracked(func() {
+			timer := time.NewTimer(time.Until(deadline))
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				s.requestsLock.Lock()
+				defer s.requestsLock.Unlock()
+				if s.openRequests > 0 {
+					s.closeWithError(&SessionError{Code: uint64(ErrorCodeGoAwayTimeout), Reason: "GOAWAY timeout expired"})
+				}
+			case <-s.ctx.Done():
+			}
+		})
+	}
+	return nil
+}
+
+func (s *Session) requestEnded() {
+	s.requestsLock.Lock()
+	s.openRequests--
+	s.requestsLock.Unlock()
 }

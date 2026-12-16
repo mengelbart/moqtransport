@@ -1,6 +1,8 @@
 package quicgo
 
 import (
+	"errors"
+
 	"github.com/mengelbart/moqtransport/quic"
 	quicgo "github.com/quic-go/quic-go"
 )
@@ -13,7 +15,12 @@ type ReceiveStream struct {
 
 // Read implements moqtransport.ReceiveStream.
 func (r *ReceiveStream) Read(p []byte) (n int, err error) {
-	return r.stream.Read(p)
+	n, err = r.stream.Read(p)
+	var streamErr *quicgo.StreamError
+	if errors.As(err, &streamErr) {
+		err = &quic.StreamError{Code: uint64(streamErr.ErrorCode), Remote: streamErr.Remote, Err: err}
+	}
+	return n, err
 }
 
 // Stop implements moqtransport.ReceiveStream.

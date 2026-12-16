@@ -1,6 +1,7 @@
 package webtransportgo
 
 import (
+	"errors"
 	"time"
 
 	"github.com/mengelbart/moqtransport/quic"
@@ -15,7 +16,12 @@ type ReceiveStream struct {
 
 // Read implements moqtransport.ReceiveStream.
 func (r *ReceiveStream) Read(p []byte) (n int, err error) {
-	return r.stream.Read(p)
+	n, err = r.stream.Read(p)
+	var streamErr *webtransport.StreamError
+	if errors.As(err, &streamErr) {
+		err = &quic.StreamError{Code: uint64(streamErr.ErrorCode), Remote: streamErr.Remote, Err: err}
+	}
+	return n, err
 }
 
 // Stop implements moqtransport.ReceiveStream. The deadline unblocks a Read

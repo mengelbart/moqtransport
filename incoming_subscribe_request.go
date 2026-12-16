@@ -46,6 +46,7 @@ type IncomingSubscribeRequest struct {
 	goAwaySent  bool
 	streamCount uint64
 	subgroups   map[*Subgroup]struct{}
+	endOnce     sync.Once
 }
 
 func newIncomingSubscribeRequest(msg *wire.Subscribe, params subscribeParameters, session *Session, stream *requestStream) *IncomingSubscribeRequest {
@@ -188,6 +189,10 @@ func (r *IncomingSubscribeRequest) Context() context.Context {
 // cancelled ends the subscription after the request stream failed. Open
 // subgroups are reset and the subscription state is dropped.
 func (r *IncomingSubscribeRequest) cancelled(err error) {
+	r.cancelledWithCode(err, StreamResetErrorCodeCancelled)
+}
+
+func (r *IncomingSubscribeRequest) cancelledWithCode(err error, code StreamResetErrorCode) {
 	r.lock.Lock()
 	if r.closed {
 		r.lock.Unlock()
@@ -201,11 +206,16 @@ func (r *IncomingSubscribeRequest) cancelled(err error) {
 	r.lock.Unlock()
 
 	r.logger.Debug("subscription cancelled", "error", err)
-	r.stream.cancel(StreamResetErrorCodeCancelled)
+	r.stream.cancel(code)
 	for _, sg := range subgroups {
-		sg.stream.Reset(uint32(StreamResetErrorCodeCancelled))
+		sg.stream.Reset(uint32(code))
 	}
-	r.cancel(fmt.Errorf("%w: %w", errSubscriptionCancelled, err))
+	r.end(fmt.Errorf("%w: %w", errSubscriptionCancelled, err))
+}
+
+func (r *IncomingSubscribeRequest) end(err error) {
+	r.endOnce.Do(r.session.requestEnded)
+	r.cancel(err)
 }
 
 // Reject answers the request with REQUEST_ERROR and asks the peer not to retry.
@@ -251,12 +261,15 @@ func (r *IncomingSubscribeRequest) Redirect(uri string, namespace [][]byte, name
 // GoAway sends GOAWAY on the request stream, asking the subscriber to re-issue
 // the request on the session at uri, or the current session if uri is empty.
 // Only servers may pass a non-empty uri. timeout is announced to the peer as
-// the time the request stays open, zero means no specific timeout. No timer
-// runs, the caller is expected to end the request itself once the timeout
-// expired, e.g. with Close and PublishDoneStatusCodeGoingAway.
+// the time the request stays open, truncated to milliseconds; zero means no
+// specific timeout. After a nonzero timeout the request stream is reset with
+// GOING_AWAY if still open.
 func (r *IncomingSubscribeRequest) GoAway(uri string, timeout time.Duration) error {
 	if uri != "" && r.session.conn.Perspective() == quic.PerspectiveClient {
 		return ErrGoAwayURIFromClient
+	}
+	if timeout < 0 {
+		return fmt.Errorf("GOAWAY timeout must not be negative: %v", timeout)
 	}
 	r.lock.Lock()
 	if r.closed {
@@ -277,15 +290,28 @@ func (r *IncomingSubscribeRequest) GoAway(uri string, timeout time.Duration) err
 	})
 	if err != nil {
 		r.cancelled(err)
+		return err
 	}
-	return err
+	if ms := timeout.Milliseconds(); ms > 0 {
+		deadline := time.Now().Add(time.Duration(ms) * time.Millisecond)
+		return r.session.goTracked(func() {
+			timer := time.NewTimer(time.Until(deadline))
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				r.cancelledWithCode(errors.New("GOAWAY timeout expired"), StreamResetErrorCodeGoingAway)
+			case <-r.ctx.Done():
+			}
+		})
+	}
+	return nil
 }
 
 func (r *IncomingSubscribeRequest) sendRequestError(msg *wire.RequestError) {
 	r.lock.Lock()
 	r.closed = true
 	r.lock.Unlock()
-	defer r.cancel(errSubscriptionClosed)
+	defer r.end(errSubscriptionClosed)
 	if err := r.stream.Write(msg); err != nil {
 		r.logger.Error("failed to send request error", "error", err)
 		r.stream.cancel(StreamResetErrorCodeCancelled)
@@ -433,7 +459,7 @@ func (r *IncomingSubscribeRequest) Close(status PublishDoneStatusCode, reason st
 	r.closed = true
 	streamCount := r.streamCount
 	r.lock.Unlock()
-	defer r.cancel(errSubscriptionClosed)
+	defer r.end(errSubscriptionClosed)
 
 	r.logger.Debug("closing subscription", "status", status, "streamCount", streamCount)
 	if err := r.stream.Write(&wire.PublishDone{

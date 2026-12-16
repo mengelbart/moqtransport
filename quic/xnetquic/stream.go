@@ -1,6 +1,8 @@
 package xnetquic
 
 import (
+	"errors"
+
 	"github.com/mengelbart/moqtransport/quic"
 	xquic "golang.org/x/net/quic"
 )
@@ -56,7 +58,12 @@ type ReceiveStream struct {
 }
 
 func (r *ReceiveStream) Read(p []byte) (int, error) {
-	return r.stream.Read(p)
+	n, err := r.stream.Read(p)
+	var code xquic.StreamErrorCode
+	if errors.As(err, &code) {
+		err = &quic.StreamError{Code: uint64(code), Remote: true, Err: err}
+	}
+	return n, err
 }
 
 // Stop aborts reading and sends STOP_SENDING with code 0, ignoring code.
