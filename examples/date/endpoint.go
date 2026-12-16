@@ -33,7 +33,7 @@ type endpoint struct {
 	nextSessionID atomic.Uint64
 	publishers    map[*moqtransport.IncomingSubscribeRequest]struct{}
 	lock          sync.Mutex
-	largestGroup  atomic.Uint64
+	largestObject *moqtransport.Location
 }
 
 func (e *endpoint) runClient(ctx context.Context, wt bool) error {
@@ -168,6 +168,7 @@ func (e *endpoint) setupDateTrack() {
 				log.Printf("failed to open object: %v", err)
 				continue
 			}
+			e.largestObject = &moqtransport.Location{Group: uint64(groupID)}
 			if _, err := object.Write(payload); err != nil {
 				log.Printf("failed to write time to subgroup: %v", err)
 			}
@@ -177,7 +178,6 @@ func (e *endpoint) setupDateTrack() {
 			sg.Close() //nolint:errcheck
 		}
 		e.lock.Unlock()
-		e.largestGroup.Store(uint64(groupID))
 		groupID++
 	}
 }

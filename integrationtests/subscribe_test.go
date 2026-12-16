@@ -35,8 +35,8 @@ func TestSubscribeParameters(t *testing.T) {
 		handler := &testHandler{
 			onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
 				assert.NoError(t, r.Accept(
+					moqtransport.LargestObject(moqtransport.Location{Group: 4, Object: 2}),
 					moqtransport.WithExpires(time.Minute),
-					moqtransport.WithLargestObject(moqtransport.Location{Group: 4, Object: 2}),
 					moqtransport.WithTrackProperties(moqtransport.Property{Type: 2, Value: 7}),
 				))
 				requests <- r
@@ -61,6 +61,35 @@ func TestSubscribeParameters(t *testing.T) {
 		assert.Equal(t, moqtransport.GroupOrderDescending, r.GroupOrder())
 		assert.True(t, r.Paused())
 	})
+}
+
+func TestSubscribeIncludeProperties(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options []moqtransport.OutgoingSubscribeRequestOption
+		want    []moqtransport.Property
+	}{
+		{name: "default", want: []moqtransport.Property{{Type: 2, Value: 7}}},
+		{name: "included", options: []moqtransport.OutgoingSubscribeRequestOption{moqtransport.WithIncludeProperties(true)}, want: []moqtransport.Property{{Type: 2, Value: 7}}},
+		{name: "excluded", options: []moqtransport.OutgoingSubscribeRequestOption{moqtransport.WithIncludeProperties(false)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEachTransport(t, func(t *testing.T, tr transport) {
+				handler := &testHandler{
+					onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
+						assert.NoError(t, r.Accept(moqtransport.NoObjects(),
+							moqtransport.WithTrackProperties(moqtransport.Property{Type: 2, Value: 7})))
+					},
+				}
+				_, client := setup(t, tr, handler, nil)
+				sub, err := client.Subscribe(testContext(t), testNamespace, testTrack, tc.options...)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, sub.TrackProperties())
+				_, present := sub.LargestObject()
+				assert.False(t, present)
+			})
+		})
+	}
 }
 
 func TestPausedSubscribeSendsPublishDone(t *testing.T) {
@@ -186,7 +215,7 @@ func TestSubscribeMultipleTracks(t *testing.T) {
 		requests := make(chan *moqtransport.IncomingSubscribeRequest, 2)
 		handler := &testHandler{
 			onSubscribe: func(r *moqtransport.IncomingSubscribeRequest) {
-				assert.NoError(t, r.Accept())
+				assert.NoError(t, r.Accept(moqtransport.NoObjects()))
 				requests <- r
 			},
 		}
